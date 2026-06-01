@@ -62,26 +62,6 @@ export async function POST(request: NextRequest) {
 
     const suggestion = await createActivitySuggestion(data);
 
-    // Asynchronously fetch an OG image for the suggestion
-    try {
-      const origin = request.nextUrl.origin;
-      const params = new URLSearchParams();
-      if (data.url) {
-        params.set('url', data.url);
-      }
-      params.set('query', `${data.title} ${data.category}`);
-
-      const ogResponse = await fetch(`${origin}/api/og-image/?${params.toString()}`);
-      const ogData = await ogResponse.json();
-
-      if (ogData.imageUrl) {
-        await sql`UPDATE activity_suggestions SET image_url = ${ogData.imageUrl} WHERE id = ${suggestion.id}`;
-        suggestion.image_url = ogData.imageUrl;
-      }
-    } catch (imageError) {
-      console.error('Error fetching OG image:', imageError);
-    }
-
     return NextResponse.json(suggestion);
   } catch (error) {
     console.error('Error creating activity:', error);

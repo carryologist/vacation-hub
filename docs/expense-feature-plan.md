@@ -6,6 +6,52 @@ A group expense tracker where trip members log shared costs, attach receipt phot
 
 ---
 
+## Current State (Updated)
+
+This section documents what actually shipped versus what was originally planned below. The remaining sections are preserved as historical reference for the original design.
+
+### Deviations from Plan
+
+#### 1. Global Split Count Replaces Per-Expense split_count
+
+The `split_count` column still exists in the database schema but is **no longer user-facing on a per-expense basis**. Instead, `ExpensesClient.tsx` has a single **"Splitting between N people"** control at the top of the page, backed by a `globalSplitCount` state variable (default: 2). All settlement math uses this single value rather than individual per-expense split counts.
+
+#### 2. Settlement Is Computed Client-Side
+
+The `/api/expenses/settle/route.ts` endpoint described below was **deleted**. Settlement is now computed entirely in `ExpensesClient.tsx` using a `useMemo` hook: total pool is divided equally by the global split count. No server round-trip is needed.
+
+#### 3. Settle API Route Removed
+
+The `app/api/expenses/settle/route.ts` entry in the API Routes table below no longer exists. See deviation #2.
+
+#### 4. Components Were Not Extracted
+
+`ExpenseReceiptUpload.tsx` and `SettlementSummary.tsx` were **not created** as separate components. Receipt upload and settlement display are implemented **inline within `ExpensesClient.tsx`**.
+
+#### 5. Navigation Placement Changed
+
+Expenses is placed in the **"Wrapping up"** section of navigation (after Photos, before Settings), not "between Travel and Settings" as originally planned.
+
+#### 6. OG Image Route Removed
+
+`app/api/og-image/route.ts` has been **deleted**. It was only used by the activities POST handler, which no longer fetches OG images. This is unrelated to expenses but happened during the same implementation cycle.
+
+### Updated File Inventory
+
+| File | Planned | Actual | Notes |
+|------|---------|--------|-------|
+| `app/api/expenses/settle/route.ts` | Create | **Deleted** | Settlement moved client-side via `useMemo` in `ExpensesClient.tsx` |
+| `app/api/og-image/route.ts` | (pre-existing) | **Deleted** | Vestigial; no longer needed by activities handler |
+| `components/ExpenseReceiptUpload.tsx` | Create | **Not created** | Receipt upload is inline in `ExpensesClient.tsx` |
+| `components/SettlementSummary.tsx` | Create | **Not created** | Settlement display is inline in `ExpensesClient.tsx` |
+| All other files in inventory | Create/Modify | **Shipped as planned** | See original file inventory below |
+
+---
+
+> **Note:** Everything below this line reflects the **original plan** written before implementation. Refer to the "Current State" section above for what actually shipped.
+
+---
+
 ## Data Model
 
 ### `expenses` table
@@ -51,9 +97,10 @@ No separate members table — the list of known names is derived dynamically fro
 - **GET** — Returns `SELECT DISTINCT paid_by FROM expenses ORDER BY paid_by`
 - Lightweight endpoint so the form can populate the name dropdown
 
-### `app/api/expenses/settle/route.ts`
-- **GET** — Computes settlement: each person's total paid, each person's fair share (sum of amount/split_count across all expenses they're part of... see Settlement Logic below), and the minimum transfers needed to settle up
-- Returns `{ members: [...], totals: {...}, settlements: [{ from, to, amount }] }`
+### `app/api/expenses/settle/route.ts` *(REMOVED — see Current State above)*
+- ~~**GET** — Computes settlement: each person's total paid, each person's fair share (sum of amount/split_count across all expenses they're part of... see Settlement Logic below), and the minimum transfers needed to settle up~~
+- ~~Returns `{ members: [...], totals: {...}, settlements: [{ from, to, amount }] }`~~
+- **Settlement is now computed client-side in `ExpensesClient.tsx` via `useMemo` with the global split count.**
 
 ---
 
@@ -129,18 +176,20 @@ Main expense management page with:
 - Edit/delete actions per card
 - Clicking receipt thumbnail opens full-size image or PDF in new tab
 
-### `components/ExpenseReceiptUpload.tsx`
-- Drag-and-drop zone (reuses pattern from ItineraryPdfUpload and PhotoUpload)
-- Accepts images and PDFs
-- Uploads to Vercel Blob via client upload
-- After upload, offers "Scan receipt with AI" button
-- Displays parsed results for user to accept/edit
+### `components/ExpenseReceiptUpload.tsx` *(NOT CREATED — see Current State above)*
+- ~~Drag-and-drop zone (reuses pattern from ItineraryPdfUpload and PhotoUpload)~~
+- ~~Accepts images and PDFs~~
+- ~~Uploads to Vercel Blob via client upload~~
+- ~~After upload, offers "Scan receipt with AI" button~~
+- ~~Displays parsed results for user to accept/edit~~
+- **This functionality is inline in `ExpensesClient.tsx`.**
 
-### `components/SettlementSummary.tsx`
-- Shows each member's total paid and fair share
-- Shows net balances (positive = owed, negative = owes)
-- Settlement transfers: "Alice pays Bob $45.00" with clear directional arrows
-- Expandable/collapsible
+### `components/SettlementSummary.tsx` *(NOT CREATED — see Current State above)*
+- ~~Shows each member's total paid and fair share~~
+- ~~Shows net balances (positive = owed, negative = owes)~~
+- ~~Settlement transfers: "Alice pays Bob $45.00" with clear directional arrows~~
+- ~~Expandable/collapsible~~
+- **This functionality is inline in `ExpensesClient.tsx`.**
 
 ---
 
@@ -170,11 +219,11 @@ Add to `lib/llm.ts`:
 | `app/api/expenses/upload/route.ts` | Create | Vercel Blob upload handler |
 | `app/api/expenses/parse/route.ts` | Create | Receipt → LLM parsing |
 | `app/api/expenses/members/route.ts` | Create | GET distinct member names |
-| `app/api/expenses/settle/route.ts` | Create | GET settlement computation |
+| `app/api/expenses/settle/route.ts` | ~~Create~~ **Deleted** | ~~GET settlement computation~~ Settlement moved client-side |
 | `app/expenses/page.tsx` | Create | Server component |
 | `components/ExpensesClient.tsx` | Create | Main client component |
-| `components/ExpenseReceiptUpload.tsx` | Create | Receipt upload + AI scan |
-| `components/SettlementSummary.tsx` | Create | Who-owes-whom display |
+| `components/ExpenseReceiptUpload.tsx` | ~~Create~~ **Not created** | Inline in `ExpensesClient.tsx` |
+| `components/SettlementSummary.tsx` | ~~Create~~ **Not created** | Inline in `ExpensesClient.tsx` |
 | `app/layout.tsx` | Modify | Add "Expenses" to desktop nav + footer |
 | `components/MobileNavigation.tsx` | Modify | Add "Expenses" to mobile nav |
 | `middleware.ts` | Modify | Add `/api/expenses/upload` to any special route lists if needed |
@@ -183,7 +232,7 @@ Add to `lib/llm.ts`:
 
 ## Navigation Placement
 
-Add "Expenses" between "Travel" and "Settings" in all three nav locations. Icon: 💰 or a dollar sign SVG.
+~~Add "Expenses" between "Travel" and "Settings" in all three nav locations.~~ **Actual:** Expenses is in the "Wrapping up" section (after Photos, before Settings). Icon: 💰 or a dollar sign SVG.
 
 ---
 
