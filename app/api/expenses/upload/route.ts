@@ -14,9 +14,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           maximumSizeInBytes: 10 * 1024 * 1024, // 10MB
         };
       },
-      onUploadCompleted: async () => {
-        // No post-processing needed
-      },
     });
 
     return NextResponse.json(jsonResponse);
