@@ -43,8 +43,8 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
         const file = fileArray[i]
         await uploadSingleFile(file, i)
       }
-    } catch {
-      console.error('Upload failed:')
+    } catch (error) {
+      console.error('Upload failed:', error)
     } finally {
       setIsUploading(false)
       // Refresh gallery (some uploads may have succeeded)
@@ -111,7 +111,7 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       updateProgress(index, 100, 'complete')
 
     } catch (error) {
-      console.error('Upload error:')
+      console.error('Upload error:', error)
       const msg = error instanceof Error ? error.message : 'Upload failed'
       updateProgress(index, 0, 'error', msg)
     }

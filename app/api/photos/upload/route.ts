@@ -15,9 +15,10 @@ export async function POST(request: NextRequest) {
           maximumSizeInBytes: 10 * 1024 * 1024, // 10MB
         };
       },
-      onUploadCompleted: async () => {
-        // Could save to DB here via webhook, but we handle it client-side instead
-      },
+      // Note: no onUploadCompleted — metadata is saved client-side after upload.
+      // Including an empty onUploadCompleted causes the SDK to set up a callback
+      // URL that Vercel POSTs to after upload. If the callback fails, the
+      // client-side upload() promise hangs indefinitely.
     });
 
     return NextResponse.json(jsonResponse);
