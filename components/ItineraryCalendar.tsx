@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 interface ItineraryEvent {
   id: string;
@@ -33,7 +33,16 @@ export default function ItineraryCalendar({
   onEventClick
 }: ItineraryCalendarProps) {
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
-  const [selectedDate, setSelectedDate] = useState<Date>(startDate);
+  const [selectedDate, setSelectedDate] = useState<Date>(() => {
+    // If today is one of the trip days, start there
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const s = new Date(startDate); s.setHours(0, 0, 0, 0);
+    const e = new Date(endDate); e.setHours(0, 0, 0, 0);
+    return today >= s && today <= e ? today : startDate;
+  });
+  const timeGridRef = useRef<HTMLDivElement>(null);
+  const activePillRef = useRef<HTMLButtonElement>(null);
 
   // Default to day view on mobile, week on desktop
   useEffect(() => {
@@ -43,6 +52,26 @@ export default function ItineraryCalendar({
     mql.addEventListener('change', handler);
     return () => mql.removeEventListener('change', handler);
   }, []);
+
+  // Auto-scroll: time grid to current hour, day pill into view
+  useEffect(() => {
+    // Scroll the active day pill into view (mobile)
+    if (activePillRef.current) {
+      activePillRef.current.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+
+    // Scroll the time grid so the current hour is visible
+    const now = new Date();
+    const isToday = selectedDate.toDateString() === now.toDateString();
+    if (isToday && timeGridRef.current) {
+      const currentHour = now.getHours();
+      const firstSlotHour = 6; // grid starts at 6 AM
+      const slotIndex = Math.max(0, currentHour - firstSlotHour);
+      // Each slot row is 64px (h-16). Scroll so the current hour is near the top.
+      const scrollTarget = slotIndex * 64;
+      timeGridRef.current.scrollTo({ top: scrollTarget, behavior: 'smooth' });
+    }
+  }, [selectedDate]);
 
   // Generate array of dates for the trip
   const generateDates = () => {
@@ -162,6 +191,7 @@ export default function ItineraryCalendar({
             return (
               <button
                 key={i}
+                ref={isActive ? activePillRef : undefined}
                 onClick={() => setSelectedDate(date)}
                 className="flex-shrink-0 flex flex-col items-center px-3 py-2 rounded-xl text-center transition-all min-w-[56px]"
                 style={{
@@ -300,7 +330,7 @@ export default function ItineraryCalendar({
         </div>
 
         {/* Time Slots */}
-        <div className="relative">
+        <div ref={timeGridRef} className="relative max-h-[70vh] overflow-y-auto">
           {timeSlots.map((timeSlot, timeIndex) => (
             <div
               key={timeIndex}
