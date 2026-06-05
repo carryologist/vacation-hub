@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef } from 'react'
+import { upload } from '@vercel/blob/client'
 
 interface PhotoUploadProps {
   onUploadSuccess: () => void
@@ -42,8 +43,8 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
         const file = fileArray[i]
         await uploadSingleFile(file, i)
       }
-    } catch (error) {
-      console.error('Upload failed:', error)
+    } catch {
+      console.error('Upload failed:')
     } finally {
       setIsUploading(false)
       // Refresh gallery (some uploads may have succeeded)
@@ -72,28 +73,12 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
 
       updateProgress(index, 20, 'uploading')
 
-      // Step 1: Upload file via FormData to our API route (server-side put to Vercel Blob)
-      const formData = new FormData()
-      formData.append('file', file)
-
-      const uploadResponse = await fetch('/api/photos/upload/', {
-        method: 'POST',
-        body: formData,
+      // Step 1: Upload directly to Vercel Blob (bypasses serverless 4.5MB limit)
+      const blob = await upload(file.name, file, {
+        access: 'public',
+        handleUploadUrl: '/api/photos/upload/',
       })
 
-      if (!uploadResponse.ok) {
-        let errorMsg = `Upload failed (HTTP ${uploadResponse.status})`
-        try {
-          const errorData = await uploadResponse.json()
-          errorMsg = errorData.error || errorMsg
-        } catch {
-          // not JSON
-        }
-        updateProgress(index, 0, 'error', errorMsg)
-        return
-      }
-
-      const blob = await uploadResponse.json()
       updateProgress(index, 70, 'processing')
 
       // Step 2: Save metadata to Postgres
@@ -126,7 +111,7 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       updateProgress(index, 100, 'complete')
 
     } catch (error) {
-      console.error('Upload error:', error)
+      console.error('Upload error:')
       const msg = error instanceof Error ? error.message : 'Upload failed'
       updateProgress(index, 0, 'error', msg)
     }
