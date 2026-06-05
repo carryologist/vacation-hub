@@ -177,6 +177,7 @@ export default function ExpensesClient({ tripName }: Props) {
       const blob = await upload(file.name, file, {
         access: "public",
         handleUploadUrl: "/api/expenses/upload/",
+        multipart: true,
       });
       setReceiptUrl(blob.url);
       setReceiptFilename(file.name);

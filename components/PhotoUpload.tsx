@@ -77,6 +77,7 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       const blob = await upload(file.name, file, {
         access: 'public',
         handleUploadUrl: '/api/photos/upload/',
+        multipart: true,
       })
 
       updateProgress(index, 70, 'processing')
@@ -111,7 +112,7 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       updateProgress(index, 100, 'complete')
 
     } catch (error) {
-      console.error('Upload error:')
+      console.error('Upload error:', error)
       const msg = error instanceof Error ? error.message : 'Upload failed'
       updateProgress(index, 0, 'error', msg)
     }
