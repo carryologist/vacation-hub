@@ -1,29 +1,51 @@
-import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { put } from '@vercel/blob';
 import { NextRequest, NextResponse } from 'next/server';
+
+// Allow up to 10MB uploads (Vercel Hobby plan limit is 4.5MB for
+// serverless body, but Pro is 6MB/50MB). If you hit limits, the
+// error is explicit — unlike the client-upload SDK which hangs.
+export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as HandleUploadBody;
+    const formData = await request.formData();
+    const file = formData.get('file') as File | null;
 
-    const jsonResponse = await handleUpload({
-      body,
-      request,
-      onBeforeGenerateToken: async () => {
-        // Validate / authenticate here if needed
-        return {
-          allowedContentTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
-          maximumSizeInBytes: 10 * 1024 * 1024, // 10MB
-        };
-      },
-      // Note: no onUploadCompleted — metadata is saved client-side after upload.
-      // Including an empty onUploadCompleted causes the SDK to set up a callback
-      // URL that Vercel POSTs to after upload. If the callback fails, the
-      // client-side upload() promise hangs indefinitely.
+    if (!file) {
+      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+    }
+
+    // Validate content type
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      return NextResponse.json(
+        { error: `File type ${file.type} not allowed. Use JPG, PNG, GIF, or WebP.` },
+        { status: 400 }
+      );
+    }
+
+    // Validate size (10MB)
+    const maxSize = 10 * 1024 * 1024;
+    if (file.size > maxSize) {
+      return NextResponse.json(
+        { error: 'File too large (max 10MB)' },
+        { status: 400 }
+      );
+    }
+
+    // Upload to Vercel Blob (server-side — no CSP issues, no client token dance)
+    const blob = await put(file.name, file, {
+      access: 'public',
+      addRandomSuffix: true,
     });
 
-    return NextResponse.json(jsonResponse);
+    return NextResponse.json({
+      url: blob.url,
+      pathname: blob.pathname,
+    });
   } catch (error) {
-    console.error('Error handling upload:', error);
-    return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
+    console.error('Upload error:', error);
+    const message = error instanceof Error ? error.message : 'Upload failed';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

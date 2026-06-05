@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { upload } from "@vercel/blob/client";
+
 
 interface Expense {
   id: number;
@@ -200,10 +200,17 @@ export default function ExpensesClient({ tripName }: Props) {
   const handleReceiptUpload = async (file: File) => {
     setUploading(true);
     try {
-      const blob = await upload(file.name, file, {
-        access: "public",
-        handleUploadUrl: "/api/expenses/upload/",
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/expenses/upload/", {
+        method: "POST",
+        body: formData,
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Upload failed" }));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.json();
       setReceiptUrl(blob.url);
       setReceiptFilename(file.name);
       setStatus("✅ Receipt uploaded");
