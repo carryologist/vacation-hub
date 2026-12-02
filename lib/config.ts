@@ -10,6 +10,11 @@ export interface Lodging {
   bookingUrl?: string;
   checkIn?: string;
   checkOut?: string;
+  reservationNumber?: string;
+  registeredGuest?: string;
+  roomType?: string;
+  maximumCapacity?: number;
+  guestNames?: string;
   checkInTime?: string;
   checkOutTime?: string;
 }

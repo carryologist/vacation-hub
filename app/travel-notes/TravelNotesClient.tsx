@@ -1,5 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
+import FormattedText from '@/components/FormattedText'
+import NotesFormattingToolbar from '@/components/NotesFormattingToolbar'
 import { TravelNote } from '../../lib/db'
 import { formatDisplayDate } from '../../lib/dateUtils'
 
@@ -312,7 +314,10 @@ export default function TravelNotesClient({
               <label htmlFor="notes" className="block text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
                 Additional Notes
               </label>
+              <NotesFormattingToolbar target="notes" />
               <textarea
+                aria-describedby="notes-help"
+                maxLength={5000}
                 id="notes"
                 name="notes"
                 rows={4}
@@ -519,7 +524,7 @@ export default function TravelNotesClient({
 
                     {note.notes && (
                       <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--border)' }}>
-                        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{note.notes}</p>
+                        <FormattedText text={note.notes} />
                       </div>
                     )}
                   </div>
