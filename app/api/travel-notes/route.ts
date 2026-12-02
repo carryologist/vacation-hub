@@ -1,8 +1,11 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getTravelNotes, createTravelNote, updateTravelNote, deleteTravelNote } from '@/lib/db';
 import { validateTravelNoteInput, sanitizePartialUpdate, TRAVEL_NOTE_FIELD_LIMITS } from '@/lib/validate';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const notes = await getTravelNotes();
     return NextResponse.json(notes);
@@ -13,6 +16,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const raw = await request.json();
     const result = validateTravelNoteInput(raw);
@@ -28,6 +33,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id } = await request.json();
     if (!id) {
@@ -45,6 +52,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id, ...rawData } = await request.json();
     if (!id) {

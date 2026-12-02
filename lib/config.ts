@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { sql } from '@vercel/postgres';
 
 export interface Lodging {
@@ -43,29 +44,32 @@ export async function initConfigTable(): Promise<void> {
   `;
 }
 
-export async function getConfig(): Promise<VacationConfig | null> {
+export const getConfig = cache(async (): Promise<VacationConfig | null> => {
+  if (!process.env.POSTGRES_URL) return null;
   try {
     const { rows } = await sql`SELECT data FROM vacation_config WHERE key = ${CONFIG_KEY}`;
-    if (rows.length === 0) return null;
-    return rows[0].data as VacationConfig;
-  } catch {
-    // Table might not exist yet
-    return null;
+    return rows[0]?.data ?? null;
+  } catch (error) {
+    if ((error as { code?: string }).code === '42P01') return null;
+    throw error;
   }
-}
+});
 
-export async function saveConfig(partial: Partial<VacationConfig>): Promise<void> {
-  const existing = await getConfig();
-  const merged = { ...existing, ...partial };
-
-  await sql`
+export async function completeSetup(config: VacationConfig): Promise<boolean> {
+  const { rowCount } = await sql`
     INSERT INTO vacation_config (key, data, updated_at)
-    VALUES (${CONFIG_KEY}, ${JSON.stringify(merged)}, NOW())
-    ON CONFLICT (key) DO UPDATE
-    SET data = ${JSON.stringify(merged)}, updated_at = NOW()
+    VALUES (${CONFIG_KEY}, ${JSON.stringify(config)}::jsonb, NOW())
+    ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+    WHERE vacation_config.data->>'setupComplete' IS DISTINCT FROM 'true'
   `;
+  return rowCount === 1;
 }
 
-export async function deleteConfig(): Promise<void> {
-  await sql`DELETE FROM vacation_config WHERE key = ${CONFIG_KEY}`;
+export async function updateHeroImage(heroImageUrl: string): Promise<boolean> {
+  const { rowCount } = await sql`
+    UPDATE vacation_config
+    SET data = jsonb_set(data, '{heroImageUrl}', to_jsonb(${heroImageUrl}::text)), updated_at = NOW()
+    WHERE key = ${CONFIG_KEY} AND data->>'setupComplete' = 'true'
+  `;
+  return rowCount === 1;
 }

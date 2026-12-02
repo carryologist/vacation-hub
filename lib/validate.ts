@@ -59,6 +59,15 @@ export function isValidDate(val: unknown): boolean {
   return !isNaN(d.getTime());
 }
 
+export function isItineraryTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+      !isValidDate(value)) return false;
+  const date = value.slice(0, 10);
+  const midnight = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(midnight.getTime()) && midnight.toISOString().slice(0, 10) === date;
+}
+
 /** True when `val` is in the `allowed` list. */
 export function isValidCategory(val: unknown, allowed: string[]): boolean {
   return typeof val === 'string' && allowed.includes(val);
@@ -90,10 +99,10 @@ function sanitizeOptional(val: unknown, maxLen: number): string | undefined {
 // Vercel Blob URL check
 // ---------------------------------------------------------------------------
 function isVercelBlobUrl(val: string): boolean {
-  return (
-    val.startsWith('https://') &&
-    val.includes('.public.blob.vercel-storage.com')
-  );
+  if (!URL.canParse(val)) return false;
+  const url = new URL(val);
+  return url.protocol === 'https:' &&
+    /^[a-z0-9]+\.(?:public|private)\.blob\.vercel-storage\.com$/i.test(url.hostname);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,11 +191,14 @@ export function validateItineraryEventInput(
   if (!isNonEmptyString(d.title)) {
     return { valid: false, error: 'title is required and must be a non-empty string' };
   }
-  if (!isValidDate(d.start_time)) {
+  if (!isItineraryTimestamp(d.start_time)) {
     return { valid: false, error: 'start_time is required and must be a valid datetime string' };
   }
-  if (!isValidDate(d.end_time)) {
+  if (!isItineraryTimestamp(d.end_time)) {
     return { valid: false, error: 'end_time is required and must be a valid datetime string' };
+  }
+  if (Date.parse(d.end_time) <= Date.parse(d.start_time)) {
+    return { valid: false, error: 'End time must be after start time' };
   }
   if (!isNonEmptyString(d.category)) {
     return { valid: false, error: 'category is required and must be a non-empty string' };

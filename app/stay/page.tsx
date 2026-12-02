@@ -1,3 +1,4 @@
+import { requirePageAuth } from '@/lib/page-auth';
 import Link from "next/link";
 import PhotoCarousel from "../../components/PhotoCarousel";
 import GoogleMapsWidget from "../../components/GoogleMapsWidget";
@@ -327,6 +328,7 @@ function LodgingCard({ lodging, index }: { lodging: Lodging; index: number }) {
 /* ─── Main Page ───────────────────────────────────────────────────── */
 
 export default async function StayInfo() {
+  await requirePageAuth();
   const config = await getConfig();
   const tripName = config?.tripName ?? "Our Trip";
   const lodgings = config?.lodgings ?? [];

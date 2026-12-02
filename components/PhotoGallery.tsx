@@ -1,5 +1,6 @@
 'use client'
 
+import { tripFileLink } from '@/lib/trip-file-links'
 import { useState, useEffect, useCallback } from 'react'
 import Image from 'next/image'
 
@@ -68,7 +69,7 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
   const handleDownload = async (photo: Photo) => {
     try {
       // Create a temporary link to download the image
-      const response = await fetch(photo.public_url)
+      const response = await fetch(tripFileLink('photos', photo.public_url))
       const blob = await response.blob()
       
       const url = window.URL.createObjectURL(blob)
@@ -247,7 +248,7 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
               {/* Photo */}
               <div className="relative" style={{ aspectRatio: Math.max(0.5, Math.min(2, aspectRatio)) }}>
                 <Image
-                  src={photo.public_url}
+                  src={tripFileLink('photos', photo.public_url)}
                   alt={photo.original_filename}
                   fill
                   className="object-cover"

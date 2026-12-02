@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac, randomBytes } from 'crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 
 const MAX_TOKEN_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -39,7 +39,7 @@ export function verifyAuthTokenNode(token: string, secret: string): boolean {
     const expected = createHmac('sha256', secret).update(payload).digest('hex');
     const a = createHmac('sha256', secret).update(signature).digest('hex');
     const b = createHmac('sha256', secret).update(expected).digest('hex');
-    return a === b;
+    return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
   } catch {
     return false;
   }
@@ -84,4 +84,17 @@ export function createSignedSetupCookie(secret: string): string {
   const payload = `setup-done:${Date.now()}`;
   const signature = createHmac('sha256', secret).update(payload).digest('hex');
   return `${payload}.${signature}`;
+}
+
+export function requireSetupToken(request: NextRequest): NextResponse | null {
+  const expected = process.env.VACATION_HUB_SETUP_TOKEN;
+  if (!expected) {
+    return NextResponse.json({ error: 'Set VACATION_HUB_SETUP_TOKEN in your deployment settings first.' }, { status: 503 });
+  }
+  const supplied = request.headers.get('x-vacation-setup-token') || '';
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  if (!timingSafeEqual(digest(supplied), digest(expected))) {
+    return NextResponse.json({ error: 'Invalid owner setup token.' }, { status: 401 });
+  }
+  return null;
 }

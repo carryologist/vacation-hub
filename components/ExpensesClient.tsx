@@ -1,5 +1,8 @@
 "use client";
 
+import { calculateSettlement } from "@/lib/settlement";
+import { tripFileLink } from "@/lib/trip-file-links";
+
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { upload } from "@vercel/blob/client";
 
@@ -16,20 +19,6 @@ interface Expense {
   receipt_filename?: string;
   notes?: string;
   created_at?: string;
-}
-
-interface Settlement {
-  from: string;
-  to: string;
-  amount: number;
-}
-
-interface SettlementData {
-  members: string[];
-  totals: Record<string, { paid: number; share: number; net: number }>;
-  settlements: Settlement[];
-  totalSpent: number;
-  expenseCount: number;
 }
 
 interface ParsedReceipt {
@@ -81,8 +70,7 @@ interface Props {
 export default function ExpensesClient({ tripName }: Props) {
   // Data state
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [members, setMembers] = useState<string[]>([]);
-  const [settlement, setSettlement] = useState<SettlementData | null>(null);
+  const [groupSize, setGroupSize] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Form state
@@ -135,37 +123,18 @@ export default function ExpensesClient({ tripName }: Props) {
     }
   }, []);
 
-  const fetchMembers = useCallback(async () => {
-    try {
-      const res = await fetch("/api/expenses/members/");
-      if (!res.ok) return;
-      const data = await res.json();
-      setMembers(data);
-    } catch {
-      // non-critical
-    }
-  }, []);
-
-  const fetchSettlement = useCallback(async () => {
-    try {
-      const res = await fetch("/api/expenses/settle/");
-      if (!res.ok) return;
-      const data = await res.json();
-      setSettlement(data);
-    } catch {
-      // non-critical
-    }
-  }, []);
-
   useEffect(() => {
-    Promise.all([fetchExpenses(), fetchMembers(), fetchSettlement()]).then(() =>
-      setLoading(false)
-    );
-  }, [fetchExpenses, fetchMembers, fetchSettlement]);
+    fetchExpenses().then(() => setLoading(false));
+  }, [fetchExpenses]);
 
-  const refreshAll = async () => {
-    await Promise.all([fetchExpenses(), fetchMembers(), fetchSettlement()]);
-  };
+  const members = useMemo(
+    () => [...new Set(expenses.map(({ paid_by }) => paid_by.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [expenses],
+  );
+  const payerCount = members.length;
+  const minimumGroupSize = Math.max(1, payerCount);
+  const splitSize = Math.max(minimumGroupSize, Math.min(200, Number.parseInt(groupSize ?? "", 10) || 2));
+  const settlement = useMemo(() => calculateSettlement(expenses, splitSize), [expenses, splitSize]);
 
   // Payer logic
   const effectivePayer = selectedPayer === "__new__" ? newPayerName.trim() : selectedPayer;
@@ -174,8 +143,8 @@ export default function ExpensesClient({ tripName }: Props) {
   const handleReceiptUpload = async (file: File) => {
     setUploading(true);
     try {
-      const blob = await upload(file.name, file, {
-        access: "public",
+      const blob = await upload(`receipts/${crypto.randomUUID()}${file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ''}`, file, {
+        access: "private",
         handleUploadUrl: "/api/expenses/upload/",
         multipart: true,
       });
@@ -200,13 +169,7 @@ export default function ExpensesClient({ tripName }: Props) {
       const res = await fetch("/api/expenses/parse/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          receiptUrl,
-          mimeType: receiptFilename.toLowerCase().endsWith(".pdf")
-            ? "application/pdf"
-            : "image/jpeg",
-          filename: receiptFilename,
-        }),
+        body: JSON.stringify({ receiptUrl }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -304,7 +267,7 @@ export default function ExpensesClient({ tripName }: Props) {
 
       resetForm();
       setShowForm(false);
-      await refreshAll();
+      await fetchExpenses();
       setStatus(editingExpense ? "✅ Expense updated" : "✅ Expense added");
       setTimeout(() => setStatus(""), 3000);
     } catch (err) {
@@ -334,16 +297,16 @@ export default function ExpensesClient({ tripName }: Props) {
   };
 
   // Delete expense
-  const handleDelete = async (id: number, receiptUrl?: string) => {
+  const handleDelete = async (id: number) => {
     try {
       const res = await fetch("/api/expenses/", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, receipt_url: receiptUrl }),
+        body: JSON.stringify({ id }),
       });
       if (!res.ok) throw new Error();
       setDeleteConfirmId(null);
-      await refreshAll();
+      await fetchExpenses();
       setStatus("✅ Expense deleted");
       setTimeout(() => setStatus(""), 3000);
     } catch {
@@ -532,6 +495,22 @@ export default function ExpensesClient({ tripName }: Props) {
             </h3>
           </div>
           <div className="p-5 space-y-4">
+            <label className="flex items-center gap-2 text-sm">
+              Split all expenses equally between
+              <input
+                type="number"
+                className="input w-20"
+                min={minimumGroupSize}
+                max={Math.max(minimumGroupSize, 200)}
+                value={groupSize ?? String(splitSize)}
+                onChange={(event) => setGroupSize(event.target.value)}
+                onBlur={() => setGroupSize(String(splitSize))}
+              />
+              people
+            </label>
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+              Guests who have not paid are shown as unnamed. Per-expense split counts are estimates and do not change this summary.
+            </p>
             {/* Per-member breakdown */}
             <div className="grid gap-2">
               {settlement.members.map((member) => {
@@ -1129,7 +1108,7 @@ export default function ExpensesClient({ tripName }: Props) {
                   <div className="flex items-center gap-2 mt-2">
                     {expense.receipt_url && (
                       <a
-                        href={expense.receipt_url}
+                        href={tripFileLink("receipts", expense.receipt_url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-xs px-2 py-1 rounded"
@@ -1159,7 +1138,7 @@ export default function ExpensesClient({ tripName }: Props) {
                         <div className="flex gap-1">
                           <button
                             onClick={() =>
-                              handleDelete(expense.id, expense.receipt_url)
+                              handleDelete(expense.id)
                             }
                             className="text-xs px-2 py-1 rounded text-white"
                             style={{ background: "var(--accent-red)" }}

@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateActivities, getApiKey } from '@/lib/llm';
-import { createActivitySuggestion } from '@/lib/db';
+import { requireSetupToken } from '@/lib/auth';
+import { getConfig } from '@/lib/config';
+import { createActivitySuggestion, initializeDatabase } from '@/lib/db';
 import { validateGenerateInput } from '@/lib/validate';
 
 export async function POST(request: NextRequest) {
+  const setupError = requireSetupToken(request);
+  if (setupError) return setupError;
+
   try {
+    if ((await getConfig())?.setupComplete) {
+      return NextResponse.json({ error: 'Setup is already complete.' }, { status: 409 });
+    }
     const raw = await request.json();
 
     // Validate the structured fields (provider, destination, dates)
@@ -27,6 +35,8 @@ export async function POST(request: NextRequest) {
       startDate,
       endDate,
     });
+
+    await initializeDatabase();
 
     // Save to database — deduplicate by title (case-insensitive)
     let saved = 0;

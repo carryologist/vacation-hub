@@ -1,9 +1,11 @@
+import { requirePageAuth } from '@/lib/page-auth';
 import ThingsToDoClient from "../../components/ThingsToDoClient";
 import { getConfig } from "@/lib/config";
 
 export const dynamic = 'force-dynamic';
 
 export default async function ThingsToDoPage() {
+  await requirePageAuth();
   const config = await getConfig();
   const destination = config?.destination ?? "your destination";
   const tripName = config?.tripName ?? "Our Trip";

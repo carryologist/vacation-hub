@@ -50,9 +50,7 @@ Copy the output.
 1. Go to **[vercel.com/new](https://vercel.com/new)**
 2. You'll see a list of your GitHub repos — find **vacation-hub** and click **Import**
 3. Before clicking Deploy, look for the **Environment Variables** section
-4. Add one variable:
-   - **Name:** `VACATION_HUB_SECRET`
-   - **Value:** paste the secret key from Step 2
+4. Add `VACATION_HUB_SECRET` with the secret key from Step 2. Generate a second random value the same way and add it as `VACATION_HUB_SETUP_TOKEN`. Keep this second value for the setup wizard.
 5. Click **Deploy**
 6. Wait 1–2 minutes for the build to finish — you'll see a "Congratulations!" screen with a link to your new site
 
@@ -82,7 +80,7 @@ Your site needs file storage for photo uploads.
 1. Still on the **Storage** tab, click **Create** again
 2. This time choose **Blob**
 3. Pick a name (like `vacation-hub-photos`)
-4. Click **Create** and confirm the connection
+4. Choose **Private**, then click **Create** and confirm the connection
 
 This automatically sets the `BLOB_READ_WRITE_TOKEN` environment variable for you.
 
@@ -116,7 +114,7 @@ Pick a brand color and optionally paste a hero image URL. You can use any image 
 Add your hotel, Airbnb, or rental house details. You can add multiple properties. Include the address and any check-in/check-out info.
 
 **Screen 4 — Password**
-Choose a password that you'll share with your group. This protects the site — only people with the password can see your trip details.
+Enter the owner token you set as `VACATION_HUB_SETUP_TOKEN`. Then choose a separate password to share with your group.
 
 **Screen 5 — AI Activity Suggestions** *(optional)*
 If you want AI-generated activity suggestions for your destination:

@@ -122,6 +122,11 @@ export async function getItineraryEvents(): Promise<ItineraryEvent[]> {
   return rows;
 }
 
+export async function getItineraryEvent(id: number): Promise<ItineraryEvent | null> {
+  const { rows } = await sql<ItineraryEvent>`SELECT * FROM itinerary_events WHERE id = ${id}`;
+  return rows[0] ?? null;
+}
+
 export async function createItineraryEvent(event: Omit<ItineraryEvent, 'id' | 'created_at' | 'updated_at'>): Promise<ItineraryEvent> {
   const { rows } = await sql<ItineraryEvent>`
     INSERT INTO itinerary_events (title, description, start_time, end_time, location, url, category, color, created_by)
@@ -144,6 +149,7 @@ export async function updateItineraryEvent(id: number, event: Partial<ItineraryE
         color = COALESCE(${event.color}, color),
         updated_at = NOW()
     WHERE id = ${id}
+      AND COALESCE(${event.end_time}, end_time) > COALESCE(${event.start_time}, start_time)
     RETURNING *
   `;
   return rows[0] || null;
@@ -284,9 +290,9 @@ export async function updateExpense(id: number, expense: Partial<Expense>): Prom
   return rows[0] || null;
 }
 
-export async function deleteExpense(id: number): Promise<boolean> {
-  const { rowCount } = await sql`DELETE FROM expenses WHERE id = ${id}`;
-  return (rowCount ?? 0) > 0;
+export async function deleteExpense(id: number): Promise<Expense | null> {
+  const { rows } = await sql<Expense>`DELETE FROM expenses WHERE id = ${id} RETURNING *`;
+  return rows[0] ?? null;
 }
 
 export async function getExpenseMembers(): Promise<string[]> {

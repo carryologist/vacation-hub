@@ -21,7 +21,7 @@ export default function CalendarExport({ tripName }: CalendarExportProps) {
       if (!res.ok) throw new Error('Failed to generate subscription URL');
       const { token } = await res.json();
       const base = window.location.origin;
-      setSubscribeUrl(`${base}/api/itinerary/export?token=${token}`);
+      setSubscribeUrl(`${base}/api/itinerary/export/?token=${token}`);
     } catch {
       setError('Could not generate subscription URL');
     } finally {
@@ -42,7 +42,7 @@ export default function CalendarExport({ tripName }: CalendarExportProps) {
 
   const handleDownload = () => {
     // Direct download — browser sends cookies automatically
-    window.open('/api/itinerary/export', '_blank');
+    window.open('/api/itinerary/export/', '_blank', 'noopener,noreferrer');
   };
 
   const handleCopy = async () => {
@@ -105,7 +105,7 @@ export default function CalendarExport({ tripName }: CalendarExportProps) {
               Calendar Sync
             </h3>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              Add the {tripName} itinerary to your calendar app. Events stay in sync automatically.
+              Add the {tripName} itinerary to your calendar app. Events stay in sync automatically. Subscription links expire after 90 days.
             </p>
           </div>
 

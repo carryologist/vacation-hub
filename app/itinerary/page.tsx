@@ -1,3 +1,5 @@
+import { DEFAULT_TRIP_TIME_ZONE, tripWallTime, validTimeZone } from '@/lib/trip-time';
+import { requirePageAuth } from '@/lib/page-auth';
 import { Suspense } from 'react';
 import ItineraryPageClientSupabase from '../../components/ItineraryPageClient-supabase';
 import { getConfig } from '@/lib/config';
@@ -5,10 +7,13 @@ import { getConfig } from '@/lib/config';
 export const dynamic = 'force-dynamic';
 
 export default async function ItineraryPage() {
+  await requirePageAuth();
   const config = await getConfig();
   const tripName = config?.tripName ?? 'Our Trip';
-  const startDate = config?.startDate ?? new Date().toISOString().split('T')[0];
-  const endDate = config?.endDate ?? new Date().toISOString().split('T')[0];
+  const timezone = validTimeZone(config?.timezone) ? config.timezone : DEFAULT_TRIP_TIME_ZONE;
+  const today = tripWallTime(new Date(), timezone).slice(0, 10);
+  const startDate = config?.startDate ?? today;
+  const endDate = config?.endDate ?? startDate;
 
   return (
     <div className="container space-y-8 animate-fade-in">
@@ -33,7 +38,7 @@ export default async function ItineraryPage() {
         <ItineraryPageClientSupabase
           startDate={startDate}
           endDate={endDate}
-          timezone="America/New_York"
+          timezone={timezone}
           tripName={tripName}
         />
       </Suspense>

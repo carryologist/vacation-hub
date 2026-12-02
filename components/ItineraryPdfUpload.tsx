@@ -16,6 +16,7 @@ interface ParsedEvent {
 interface Props {
   tripStartDate: string; // YYYY-MM-DD
   tripEndDate: string; // YYYY-MM-DD
+  timezone: string;
   onEventsAdded: () => void; // callback to refresh the calendar
 }
 
@@ -28,17 +29,18 @@ const CATEGORY_COLORS: Record<string, string> = {
   rest: "#6b7280",
 };
 
-function formatEventTime(iso: string): string {
+function formatEventTime(iso: string, timeZone: string): string {
   try {
     const d = new Date(iso);
     return (
       d.toLocaleDateString("en-US", {
+        timeZone,
         weekday: "short",
         month: "short",
         day: "numeric",
       }) +
       " at " +
-      d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+      d.toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" })
     );
   } catch {
     return iso;
@@ -50,6 +52,7 @@ type UploadState = "idle" | "processing" | "preview" | "success" | "error";
 export default function ItineraryPdfUpload({
   tripStartDate,
   tripEndDate,
+  timezone,
   onEventsAdded,
 }: Props) {
   const [state, setState] = useState<UploadState>("idle");
@@ -333,7 +336,7 @@ export default function ItineraryPdfUpload({
                   {event.title}
                 </p>
                 <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                  {formatEventTime(event.start_time)}
+                  {formatEventTime(event.start_time, timezone)}
                 </p>
                 {event.location && (
                   <p

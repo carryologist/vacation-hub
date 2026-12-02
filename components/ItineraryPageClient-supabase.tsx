@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ItineraryCalendar from './ItineraryCalendar';
 import EventModal from './EventModal';
@@ -54,15 +54,6 @@ export default function ItineraryPageClientSupabase({
   const [showPdfUpload, setShowPdfUpload] = useState(false);
   
   const searchParams = useSearchParams();
-
-  // Trip dates derived from props
-  const tripStartDate = useMemo(() => {
-    return new Date(startDate + 'T00:00:00');
-  }, [startDate]);
-
-  const tripEndDate = useMemo(() => {
-    return new Date(endDate + 'T23:59:59');
-  }, [endDate]);
 
   // Check for URL parameters to pre-fill event creation
   useEffect(() => {
@@ -285,6 +276,7 @@ export default function ItineraryPageClientSupabase({
 
       {showPdfUpload && (
         <ItineraryPdfUpload
+          timezone={timezone}
           tripStartDate={startDate}
           tripEndDate={endDate}
           onEventsAdded={() => {
@@ -298,13 +290,15 @@ export default function ItineraryPageClientSupabase({
         events={events}
         onTimeSlotClick={handleTimeSlotClick}
         onEventClick={handleEventClick}
-        startDate={tripStartDate}
-        endDate={tripEndDate}
+        startDate={startDate}
+        endDate={endDate}
+        timezone={timezone}
       />
       
       {showEventModal && (
         <EventModal
           event={selectedEvent}
+          timezone={timezone}
           timeSlot={selectedTimeSlot}
           prefilledData={prefilledData}
           onSave={handleSaveEvent}
