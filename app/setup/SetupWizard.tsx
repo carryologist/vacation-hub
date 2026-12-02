@@ -69,6 +69,7 @@ const TIMEZONES = [
   'America/Chicago',
   'America/Denver',
   'America/Los_Angeles',
+  'America/Mazatlan',
   'America/Anchorage',
   'Pacific/Honolulu',
   'Europe/London',
@@ -472,6 +473,8 @@ export default function SetupWizard() {
         [(/\b(toronto|montreal|ottawa)\b/), 'America/Toronto'],
         // Canada Pacific
         [(/\b(vancouver|victoria bc)\b/), 'America/Vancouver'],
+        // Baja California Sur
+        [(/\b(cabo|los cabos|san jos[eé] del cabo|baja california sur)\b/), 'America/Mazatlan'],
         // Mexico Central
         [(/\b(cancun|mexico city|tulum|playa del carmen)\b/), 'America/Chicago'],
         // Brazil
