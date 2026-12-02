@@ -1,4 +1,6 @@
-import Link from "next/link";
+import LodgingEditor from "@/components/LodgingEditor";
+import LodgingReservationDetails from "@/components/LodgingReservationDetails";
+import FormattedText from "@/components/FormattedText";
 import PhotoCarousel from "../../components/PhotoCarousel";
 import GoogleMapsWidget from "../../components/GoogleMapsWidget";
 import { getConfig, Lodging } from "@/lib/config";
@@ -254,9 +256,7 @@ function LodgingCard({ lodging, index }: { lodging: Lodging; index: number }) {
         <div className="space-y-5">
           {/* Description */}
           {lodging.description && (
-            <p style={{ color: 'var(--text-secondary)' }} className="leading-relaxed">
-              {lodging.description}
-            </p>
+            <FormattedText text={lodging.description} />
           )}
 
           {/* Highlights */}
@@ -268,6 +268,7 @@ function LodgingCard({ lodging, index }: { lodging: Lodging; index: number }) {
 
           {/* Check-in/Check-out */}
           <CheckInOutCard lodging={lodging} />
+          <LodgingReservationDetails lodging={lodging} />
         </div>
 
         {/* Sidebar */}
@@ -350,11 +351,9 @@ export default async function StayInfo() {
             No lodging added yet
           </h2>
           <p className="mb-6" style={{ color: 'var(--text-secondary)' }}>
-            Add your first property in Settings.
+            Add your first property below.
           </p>
-          <Link href="/settings" className="primary-cta-button-small">
-            Go to Settings
-          </Link>
+          <LodgingEditor lodgings={lodgings} />
         </div>
       </div>
     );
@@ -382,6 +381,8 @@ export default async function StayInfo() {
           </p>
         </div>
 
+        <LodgingEditor lodgings={lodgings} />
+
         {/* Photo Carousel — always shown */}
         <div className="animate-fade-in">
           <PhotoCarousel photos={photos} />
@@ -401,12 +402,7 @@ export default async function StayInfo() {
             <div className="space-y-5">
               {/* Description */}
               {lodging.description && (
-                <p
-                  style={{ color: 'var(--text-secondary)' }}
-                  className="leading-relaxed"
-                >
-                  {lodging.description}
-                </p>
+                <FormattedText text={lodging.description} />
               )}
 
               {/* Highlights */}
@@ -418,6 +414,7 @@ export default async function StayInfo() {
 
               {/* Check-in/Check-out */}
               <CheckInOutCard lodging={lodging} />
+              <LodgingReservationDetails lodging={lodging} />
             </div>
 
             {/* Quick Info Sidebar */}
@@ -515,6 +512,8 @@ export default async function StayInfo() {
           {lodgings.length} properties for our {tripName} trip.
         </p>
       </div>
+
+      <LodgingEditor lodgings={lodgings} />
 
       {/* Property Cards */}
       <div className="space-y-12">

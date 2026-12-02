@@ -17,7 +17,7 @@ export default function GoogleMapsWidget({
   const encodedAddress = encodeURIComponent(address)
   
   // Google Maps embed URL — keyless format
-  const mapSrc = `https://maps.google.com/maps?q=${encodedAddress}&t=&z=15&ie=UTF8&iwloc=&output=embed`
+  const mapSrc = `https://www.google.com/maps?q=${encodedAddress}&t=&z=15&ie=UTF8&iwloc=&output=embed`
   
   return (
     <div className={`relative ${className}`}>
