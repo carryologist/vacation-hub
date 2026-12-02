@@ -74,8 +74,12 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       updateProgress(index, 20, 'uploading')
 
       // Step 1: Upload directly to Vercel Blob (bypasses serverless 4.5MB limit)
+      const configResponse = await fetch('/api/photos/upload/');
+      if (!configResponse.ok) throw new Error('Could not load upload configuration');
+      const { access } = await configResponse.json();
+      if (access !== 'public' && access !== 'private') throw new Error('Invalid upload access');
       const blob = await upload(file.name, file, {
-        access: 'public',
+        access,
         handleUploadUrl: '/api/photos/upload/',
         multipart: true,
       })

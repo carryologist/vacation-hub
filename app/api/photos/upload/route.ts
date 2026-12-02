@@ -1,5 +1,24 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { getPhotos } from '@/lib/db';
+import { blobAccessFromUrl } from '@/lib/photo-storage';
+
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
+  try {
+    const configured = process.env.BLOB_ACCESS;
+    if (configured && configured !== 'public' && configured !== 'private') {
+      return NextResponse.json({ error: 'Invalid Blob access configuration.' }, { status: 500 });
+    }
+    const existing = configured ? [] : await getPhotos(1);
+    const access = configured ?? (existing[0] ? blobAccessFromUrl(existing[0].public_url) : null) ?? 'public';
+    return NextResponse.json({ access }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    return NextResponse.json({ error: 'Could not determine upload configuration.' }, { status: 500 });
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {

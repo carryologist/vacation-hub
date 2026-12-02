@@ -1,3 +1,5 @@
+import { blobAccessFromUrl } from './photo-storage';
+
 // ---------------------------------------------------------------------------
 // Shared input-validation utilities for vacation-hub API routes
 // ---------------------------------------------------------------------------
@@ -90,10 +92,7 @@ function sanitizeOptional(val: unknown, maxLen: number): string | undefined {
 // Vercel Blob URL check
 // ---------------------------------------------------------------------------
 function isVercelBlobUrl(val: string): boolean {
-  return (
-    val.startsWith('https://') &&
-    val.includes('.public.blob.vercel-storage.com')
-  );
+  return blobAccessFromUrl(val) !== null;
 }
 
 // ---------------------------------------------------------------------------
@@ -314,7 +313,7 @@ export function validatePhotoInput(
   if (!isVercelBlobUrl(d.public_url as string)) {
     return {
       valid: false,
-      error: 'public_url must be a Vercel Blob URL (https://*.public.blob.vercel-storage.com)',
+      error: 'public_url must be a valid public or private Vercel Blob URL',
     };
   }
   if (d.file_size !== null && d.file_size !== undefined && typeof d.file_size !== 'number') {
