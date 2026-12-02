@@ -99,29 +99,13 @@ async function verifySetupCookie(value: string, secret: string): Promise<boolean
 /** Known static file extensions — used instead of pathname.includes('.') */
 const STATIC_EXTENSIONS = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|woff|woff2|ttf|eot|json|txt|xml|webmanifest)$/i;
 
-/** Public API routes that don't require auth */
-const PUBLIC_API_ROUTES = [
-  '/api/auth',       // Login endpoint
-  '/api/db/init',    // DB initialization (idempotent, creates tables)
-];
-
-/** API routes that handle their own auth (token-based) */
-const SELF_AUTH_API_ROUTES = [
-  '/api/itinerary/export', // Calendar export — accepts ?token= for subscription URLs
-];
-
-/** API routes with mixed auth (some methods public, some protected) */
-const MIXED_AUTH_API_ROUTES = [
-  '/api/setup/config', // GET is limited-public (for setup check), POST/DELETE require auth
-];
-
-function isPublicApiRoute(pathname: string): boolean {
-  return PUBLIC_API_ROUTES.some(route => pathname === route || pathname.startsWith(route + '/'));
-}
-
-function isMixedAuthApiRoute(pathname: string): boolean {
-  return MIXED_AUTH_API_ROUTES.some(route => pathname === route || pathname.startsWith(route + '/'));
-}
+// These handlers check their own credentials or return only public setup status.
+const SELF_AUTH_API_ROUTES = new Set([
+  '/api/auth',
+  '/api/itinerary/export',
+  '/api/setup/config',
+  '/api/setup/generate',
+]);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -137,22 +121,8 @@ export async function middleware(request: NextRequest) {
 
   // API route handling
   if (pathname.startsWith('/api')) {
-    // Public API routes (no auth needed)
-    if (isPublicApiRoute(pathname)) {
+    if (SELF_AUTH_API_ROUTES.has(pathname.replace(/\/$/, ''))) {
       return NextResponse.next();
-    }
-
-    // Self-authenticating routes (handle their own token-based auth)
-    if (SELF_AUTH_API_ROUTES.some(route => pathname === route || pathname.startsWith(route + '/'))) {
-      return NextResponse.next();
-    }
-
-    // Mixed auth routes: allow GET for setup checking, protect mutations
-    if (isMixedAuthApiRoute(pathname)) {
-      if (request.method === 'GET') {
-        return NextResponse.next();
-      }
-      // POST/PUT/DELETE fall through to auth check below
     }
 
     // All other API routes require auth

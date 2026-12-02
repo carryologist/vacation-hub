@@ -1,8 +1,11 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { getItineraryEvents, createItineraryEvent, updateItineraryEvent, deleteItineraryEvent } from '@/lib/db';
-import { validateItineraryEventInput, sanitizePartialUpdate, ITINERARY_FIELD_LIMITS } from '@/lib/validate';
+import { getItineraryEvent, getItineraryEvents, createItineraryEvent, updateItineraryEvent, deleteItineraryEvent } from '@/lib/db';
+import { validateItineraryEventInput } from '@/lib/validate';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const events = await getItineraryEvents();
     return NextResponse.json(events);
@@ -13,6 +16,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const raw = await request.json();
     const result = validateItineraryEventInput(raw);
@@ -28,6 +33,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id } = await request.json();
     if (!id) {
@@ -45,15 +52,31 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id, ...rawData } = await request.json();
-    if (!id) {
-      return NextResponse.json({ error: 'Missing id' }, { status: 400 });
+    const eventId = Number(id);
+    if (!Number.isSafeInteger(eventId) || eventId <= 0) {
+      return NextResponse.json({ error: 'Valid event ID required' }, { status: 400 });
     }
-    const data = sanitizePartialUpdate(rawData, ITINERARY_FIELD_LIMITS);
-    const updated = await updateItineraryEvent(Number(id), data);
+    const existing = await getItineraryEvent(eventId);
+    if (!existing) return NextResponse.json({ error: 'Itinerary event not found' }, { status: 404 });
+
+    const result = validateItineraryEventInput({
+      ...existing,
+      start_time: new Date(existing.start_time).toISOString(),
+      end_time: new Date(existing.end_time).toISOString(),
+      ...rawData,
+    });
+    if (!result.valid) return NextResponse.json({ error: result.error }, { status: 400 });
+
+    const changes = Object.fromEntries(
+      Object.entries(result.data).filter(([key]) => Object.hasOwn(rawData, key)),
+    );
+    const updated = await updateItineraryEvent(eventId, changes);
     if (!updated) {
-      return NextResponse.json({ error: 'Itinerary event not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Event changed. Refresh and try again.' }, { status: 409 });
     }
     return NextResponse.json(updated);
   } catch (error) {

@@ -74,8 +74,8 @@ const PhotoUpload = ({ onUploadSuccess }: PhotoUploadProps) => {
       updateProgress(index, 20, 'uploading')
 
       // Step 1: Upload directly to Vercel Blob (bypasses serverless 4.5MB limit)
-      const blob = await upload(file.name, file, {
-        access: 'public',
+      const blob = await upload(`photos/${crypto.randomUUID()}${file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ''}`, file, {
+        access: 'private',
         handleUploadUrl: '/api/photos/upload/',
         multipart: true,
       })

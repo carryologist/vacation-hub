@@ -1,28 +1,32 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { RECEIPT_TYPES, MAX_TRIP_FILE_BYTES, privateBlobToken } from '@/lib/trip-files';
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
-  const body = (await request.json()) as HandleUploadBody;
+export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
 
   try {
-    const jsonResponse = await handleUpload({
+    const body = await request.json() as HandleUploadBody;
+    const result = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => {
+      token: privateBlobToken(),
+      onBeforeGenerateToken: async (pathname) => {
+        if (!/^receipts\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9]+)?$/.test(pathname)) {
+          throw new Error('Invalid file path');
+        }
         return {
-          allowedContentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'],
-          maximumSizeInBytes: 10 * 1024 * 1024, // 10MB
+          allowedContentTypes: RECEIPT_TYPES,
+          maximumSizeInBytes: MAX_TRIP_FILE_BYTES,
+          addRandomSuffix: true,
         };
       },
-      // No onUploadCompleted — same rationale as photos/upload.
     });
-
-    return NextResponse.json(jsonResponse);
+    return NextResponse.json(result);
   } catch (error) {
-    console.error('Receipt upload error:', error);
-    return NextResponse.json(
-      { error: (error as Error).message },
-      { status: 400 }
-    );
+    console.error('Upload failed:', error instanceof Error ? error.name : 'Unknown error');
+    return NextResponse.json({ error: 'Upload failed. Check that a private Blob store is configured.' }, { status: 400 });
   }
 }

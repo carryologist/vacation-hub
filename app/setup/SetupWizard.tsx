@@ -1,7 +1,7 @@
 'use client';
 
+import { addTripDays, validTripDate } from '@/lib/trip-time';
 import { useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -38,6 +38,7 @@ interface WizardState {
   // Step 3
   lodgings: LodgingFormData[];
   // Step 4
+  setupToken: string;
   password: string;
   passwordConfirm: string;
   // Step 5
@@ -110,6 +111,7 @@ const DEFAULT_STATE: WizardState = {
   brandColor: '#3b82f6',
   heroImageUrl: '',
   lodgings: [{ ...EMPTY_LODGING }],
+  setupToken: '',
   password: '',
   passwordConfirm: '',
   llmProvider: null,
@@ -356,7 +358,6 @@ const errorStyle: React.CSSProperties = {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function SetupWizard() {
-  const router = useRouter();
   const [step, setStep] = useState(1);
   const [state, setState] = useState<WizardState>(DEFAULT_STATE);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -373,12 +374,8 @@ export default function SetupWizard() {
     setState(prev => {
       const next = { ...prev, [key]: value };
       // Auto-set end date to start + 7 days if end date is empty
-      if (key === 'startDate' && !prev.endDate && typeof value === 'string' && value) {
-        try {
-          const start = new Date(value);
-          start.setDate(start.getDate() + 7);
-          next.endDate = start.toISOString().split('T')[0];
-        } catch {}
+      if (key === 'startDate' && !prev.endDate && validTripDate(value)) {
+        next.endDate = addTripDays(value, 7);
       }
       return next;
     });
@@ -566,6 +563,7 @@ export default function SetupWizard() {
     }
 
     if (step === 4) {
+      if (!state.setupToken.trim()) errs.setupToken = 'Enter the owner setup token from your deployment settings';
       if (!state.password) errs.password = 'Password is required';
       else if (state.password.length < 4) errs.password = 'Minimum 4 characters';
       if (state.password !== state.passwordConfirm) errs.passwordConfirm = 'Passwords do not match';
@@ -608,7 +606,7 @@ export default function SetupWizard() {
     try {
       const res = await fetch('/api/setup/generate/', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Vacation-Setup-Token': state.setupToken.trim() },
         body: JSON.stringify({
           provider: state.llmProvider,
           apiKey: state.llmApiKey,
@@ -623,7 +621,7 @@ export default function SetupWizard() {
         throw new Error(data.error || 'Generation failed');
       }
       const data = await res.json();
-      update('generatedCount', data.count ?? 0);
+      update('generatedCount', data.saved ?? 0);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Generation failed';
       setErrors({ generate: message });
@@ -673,7 +671,7 @@ export default function SetupWizard() {
 
       const configRes = await fetch('/api/setup/config/', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Vacation-Setup-Token': state.setupToken.trim() },
         body: JSON.stringify(configPayload),
       });
       if (!configRes.ok) {
@@ -681,10 +679,7 @@ export default function SetupWizard() {
         throw new Error(data.error || `Config save failed (${configRes.status})`);
       }
 
-      // 2. Init database tables
-      await fetch('/api/db/init/', { method: 'POST' }).catch(() => {});
-
-      // 3. Authenticate (auto-login after setup)
+      // Authenticate after the server has saved the config and initialized the database.
       const authRes = await fetch('/api/auth/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -996,6 +991,10 @@ export default function SetupWizard() {
       <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.9375rem' }}>
         Protect your trip hub with a password. Share it with your group.
       </p>
+
+      <WizardField errors={errors} stepAttempted={stepAttempted} label="Owner setup token" name="setupToken">
+        <WizardInput name="setupToken" type="password" value={state.setupToken} onChange={v => update('setupToken', v)} placeholder="VACATION_HUB_SETUP_TOKEN" />
+      </WizardField>
 
       <WizardField errors={errors} stepAttempted={stepAttempted} label="Password *" name="password">
         <WizardInput name="password" type="password" value={state.password} onChange={v => update('password', v)} placeholder="Minimum 4 characters" />

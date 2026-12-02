@@ -356,7 +356,7 @@ export async function getApiKey(provider: string): Promise<string | null> {
 interface ParseReceiptOptions {
   provider: 'openai' | 'anthropic' | 'gemini';
   apiKey: string;
-  imageUrl?: string;      // Blob URL for image receipts
+  imageBase64?: string;   // Read from the trip Blob store by the caller
   text?: string;          // Extracted text for PDF receipts
   mimeType?: string;      // e.g. 'image/jpeg', 'application/pdf'
 }
@@ -383,12 +383,12 @@ Respond with ONLY a JSON object, no markdown:
 {"description": "...", "amount": 0.00, "vendor": "...", "date": "YYYY-MM-DD", "category": "..."}`;
 }
 
-async function parseReceiptOpenAI(apiKey: string, prompt: string, imageUrl?: string, text?: string): Promise<ParsedReceipt> {
+async function parseReceiptOpenAI(apiKey: string, prompt: string, imageBase64?: string, text?: string, mimeType?: string): Promise<ParsedReceipt> {
   const content: Array<{type: string; text?: string; image_url?: {url: string}}> = [
     { type: 'text', text: prompt }
   ];
-  if (imageUrl) {
-    content.push({ type: 'image_url', image_url: { url: imageUrl } });
+  if (imageBase64) {
+    content.push({ type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } });
   }
   if (text) {
     content[0] = { type: 'text', text: `${prompt}\n\nReceipt text:\n${text}` };
@@ -413,18 +413,14 @@ async function parseReceiptOpenAI(apiKey: string, prompt: string, imageUrl?: str
   return JSON.parse(data.choices[0].message.content);
 }
 
-async function parseReceiptAnthropic(apiKey: string, prompt: string, imageUrl?: string, text?: string, mimeType?: string): Promise<ParsedReceipt> {
+async function parseReceiptAnthropic(apiKey: string, prompt: string, imageBase64?: string, text?: string, mimeType?: string): Promise<ParsedReceipt> {
   const content: Array<Record<string, unknown>> = [];
   
-  if (imageUrl) {
-    // Download image and convert to base64 for Anthropic
-    const imgRes = await fetch(imageUrl);
-    const imgBuffer = await imgRes.arrayBuffer();
-    const base64 = Buffer.from(imgBuffer).toString('base64');
+  if (imageBase64) {
     const mediaType = mimeType || 'image/jpeg';
     content.push({
       type: 'image',
-      source: { type: 'base64', media_type: mediaType, data: base64 },
+      source: { type: 'base64', media_type: mediaType, data: imageBase64 },
     });
   }
   
@@ -453,15 +449,12 @@ async function parseReceiptAnthropic(apiKey: string, prompt: string, imageUrl?: 
   return JSON.parse(jsonMatch ? jsonMatch[0] : responseText);
 }
 
-async function parseReceiptGemini(apiKey: string, prompt: string, imageUrl?: string, text?: string, mimeType?: string): Promise<ParsedReceipt> {
+async function parseReceiptGemini(apiKey: string, prompt: string, imageBase64?: string, text?: string, mimeType?: string): Promise<ParsedReceipt> {
   const parts: Array<Record<string, unknown>> = [];
   
-  if (imageUrl) {
-    const imgRes = await fetch(imageUrl);
-    const imgBuffer = await imgRes.arrayBuffer();
-    const base64 = Buffer.from(imgBuffer).toString('base64');
+  if (imageBase64) {
     parts.push({
-      inline_data: { mime_type: mimeType || 'image/jpeg', data: base64 },
+      inline_data: { mime_type: mimeType || 'image/jpeg', data: imageBase64 },
     });
   }
   
@@ -492,13 +485,13 @@ export async function parseReceipt(opts: ParseReceiptOptions): Promise<ParsedRec
   let result: ParsedReceipt;
   switch (opts.provider) {
     case 'openai':
-      result = await parseReceiptOpenAI(opts.apiKey, prompt, opts.imageUrl, opts.text);
+      result = await parseReceiptOpenAI(opts.apiKey, prompt, opts.imageBase64, opts.text, opts.mimeType);
       break;
     case 'anthropic':
-      result = await parseReceiptAnthropic(opts.apiKey, prompt, opts.imageUrl, opts.text, opts.mimeType);
+      result = await parseReceiptAnthropic(opts.apiKey, prompt, opts.imageBase64, opts.text, opts.mimeType);
       break;
     case 'gemini':
-      result = await parseReceiptGemini(opts.apiKey, prompt, opts.imageUrl, opts.text, opts.mimeType);
+      result = await parseReceiptGemini(opts.apiKey, prompt, opts.imageBase64, opts.text, opts.mimeType);
       break;
     default:
       throw new Error(`Unknown provider: ${opts.provider}`);

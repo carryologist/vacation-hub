@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { addTripDays, tripWallTime } from '@/lib/trip-time';
 
 interface ItineraryEvent {
   id: string;
@@ -19,8 +20,9 @@ interface ItineraryEvent {
 
 interface ItineraryCalendarProps {
   events: ItineraryEvent[];
-  startDate: Date;
-  endDate: Date;
+  startDate: string;
+  endDate: string;
+  timezone: string;
   onTimeSlotClick: (date: string, time: string) => void;
   onEventClick: (event: ItineraryEvent) => void;
 }
@@ -29,17 +31,14 @@ export default function ItineraryCalendar({
   events,
   startDate,
   endDate,
+  timezone,
   onTimeSlotClick,
   onEventClick
 }: ItineraryCalendarProps) {
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
-  const [selectedDate, setSelectedDate] = useState<Date>(() => {
-    // If today is one of the trip days, start there
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const s = new Date(startDate); s.setHours(0, 0, 0, 0);
-    const e = new Date(endDate); e.setHours(0, 0, 0, 0);
-    return today >= s && today <= e ? today : startDate;
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const today = tripWallTime(new Date(), timezone).slice(0, 10);
+    return today >= startDate && today <= endDate ? today : startDate;
   });
   const timeGridRef = useRef<HTMLDivElement>(null);
   const activePillRef = useRef<HTMLButtonElement>(null);
@@ -61,119 +60,74 @@ export default function ItineraryCalendar({
     }
 
     // Scroll the time grid so the current hour is visible
-    const now = new Date();
-    const isToday = selectedDate.toDateString() === now.toDateString();
+    const [today, currentTime] = tripWallTime(new Date(), timezone).split('T');
+    const isToday = selectedDate === today;
     if (isToday && timeGridRef.current) {
-      const currentHour = now.getHours();
-      const firstSlotHour = 6; // grid starts at 6 AM
-      const slotIndex = Math.max(0, currentHour - firstSlotHour);
+      const slotIndex = Number(currentTime.slice(0, 2));
       // Each slot row is 64px (h-16). Scroll so the current hour is near the top.
       const scrollTarget = slotIndex * 64;
       timeGridRef.current.scrollTo({ top: scrollTarget, behavior: 'smooth' });
     }
-  }, [selectedDate]);
+  }, [selectedDate, timezone, viewMode]);
 
-  // Generate array of dates for the trip
-  const generateDates = () => {
-    const dates = [];
-    const current = new Date(startDate);
-    
-    while (current <= endDate) {
-      dates.push(new Date(current));
-      current.setDate(current.getDate() + 1);
+  const dates = useMemo(() => {
+    const result = [];
+    for (let date = startDate; date <= endDate; date = addTripDays(date, 1)) {
+      result.push(date);
     }
-    
-    return dates;
-  };
+    return result;
+  }, [startDate, endDate]);
 
-  // Generate time slots (6 AM to 11 PM)
-  const generateTimeSlots = () => {
-    const slots = [];
-    for (let hour = 6; hour <= 23; hour++) {
-      const time12 = hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? '12:00 PM' : `${hour}:00 AM`;
-      const time24 = `${hour.toString().padStart(2, '0')}:00`;
-      slots.push({ display: time12, value: time24, hour });
+  const eventIndex = useMemo(() => {
+    const byDate = new Map<string, ItineraryEvent[]>();
+    const bySlot = new Map<string, { event: ItineraryEvent; minute: number }[]>();
+    const sorted = [...events].sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+    for (const event of sorted) {
+      if (!Number.isFinite(Date.parse(event.startTime))) continue;
+      const wallTime = tripWallTime(event.startTime, timezone);
+      const date = wallTime.slice(0, 10);
+      const slot = wallTime.slice(0, 13);
+      const dayEvents = byDate.get(date) ?? [];
+      const slotEvents = bySlot.get(slot) ?? [];
+      dayEvents.push(event);
+      slotEvents.push({ event, minute: Number(wallTime.slice(-2)) });
+      byDate.set(date, dayEvents);
+      bySlot.set(slot, slotEvents);
     }
-    return slots;
-  };
+    return { byDate, bySlot };
+  }, [events, timezone]);
 
-  // Get events that start in a specific time slot
-  const getEventsStartingInSlot = (date: Date, timeSlot: string) => {
-    const dateStr = date.toISOString().split('T')[0];
-    return events.filter(event => {
-      const eventStart = new Date(event.startTime);
-      const eventDateStr = eventStart.toISOString().split('T')[0];
-      
-      if (eventDateStr !== dateStr) return false;
-      
-      const eventHour = eventStart.getHours();
-      const slotHour = parseInt(timeSlot.split(':')[0]);
-      
-      return eventHour === slotHour;
-    });
-  };
+  const timeSlots = Array.from({ length: 24 }, (_, hour) => ({
+    display: `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`,
+    value: `${String(hour).padStart(2, '0')}:00`,
+  }));
 
   // Calculate event height based on duration (in pixels, 60px per hour)
   const calculateEventHeight = (event: ItineraryEvent) => {
     const start = new Date(event.startTime);
     const end = new Date(event.endTime);
     const durationHours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-    return Math.max(durationHours * 60, 30);
+    return Math.max(durationHours * 64, 30);
   };
 
-  // Calculate event position within the hour
-  const calculateEventPosition = (event: ItineraryEvent) => {
-    const start = new Date(event.startTime);
-    const minutes = start.getMinutes();
-    return (minutes / 60) * 60;
-  };
+  const displayTime = (time: string) => new Date(time).toLocaleTimeString('en-US', {
+    timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true,
+  });
 
-  // Format time for event display
-  const formatEventTime = (startTime: string, endTime: string) => {
-    const start = new Date(startTime);
-    const end = new Date(endTime);
-    const fmt = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-    return `${fmt(start)} – ${fmt(end)}`;
-  };
+  const formatDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric',
+  });
 
-  // Format date for display
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
-
-  // Format date for API
-  const formatDateForAPI = (date: Date) => {
-    return date.toISOString().split('T')[0];
-  };
-
-  const dates = generateDates();
-  const timeSlots = generateTimeSlots();
   const displayDates = viewMode === 'week' ? dates : [selectedDate];
+  const dayColumns = { gridTemplateColumns: `repeat(${displayDates.length}, minmax(0, 1fr))` };
+  const getEventsForDate = (date: string) => eventIndex.byDate.get(date) ?? [];
 
-  // Get all events for a given date, sorted by start time
-  const getEventsForDate = (date: Date) => {
-    const dateStr = date.toISOString().split('T')[0];
-    return events
-      .filter(event => {
-        const eventDate = new Date(event.startTime).toISOString().split('T')[0];
-        return eventDate === dateStr;
-      })
-      .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-  };
-
-  // Navigate to prev/next day
   const goToPrevDay = () => {
-    const prevDay = new Date(selectedDate);
-    prevDay.setDate(prevDay.getDate() - 1);
+    const prevDay = addTripDays(selectedDate, -1);
     if (prevDay >= startDate) setSelectedDate(prevDay);
   };
   const goToNextDay = () => {
-    const nextDay = new Date(selectedDate);
-    nextDay.setDate(nextDay.getDate() + 1);
+    const nextDay = addTripDays(selectedDate, 1);
     if (nextDay <= endDate) setSelectedDate(nextDay);
   };
 
@@ -186,7 +140,7 @@ export default function ItineraryCalendar({
         {/* Day pill selector */}
         <div className="flex gap-1.5 overflow-x-auto pb-3 mb-4 -mx-1 px-1 scrollbar-hide">
           {dates.map((date, i) => {
-            const isActive = date.toDateString() === selectedDate.toDateString();
+            const isActive = date === selectedDate;
             const count = getEventsForDate(date).length;
             return (
               <button
@@ -201,9 +155,9 @@ export default function ItineraryCalendar({
                 }}
               >
                 <span className="text-[10px] uppercase font-semibold tracking-wide">
-                  {date.toLocaleDateString('en-US', { weekday: 'short' })}
+                  {new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })}
                 </span>
-                <span className="text-lg font-bold leading-tight">{date.getDate()}</span>
+                <span className="text-lg font-bold leading-tight">{Number(date.slice(-2))}</span>
                 {count > 0 && (
                   <span
                     className="text-[9px] font-medium mt-0.5 rounded-full px-1.5"
@@ -251,7 +205,7 @@ export default function ItineraryCalendar({
                     {event.title}
                   </div>
                   <div className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-                    {formatEventTime(event.startTime, event.endTime)}
+                    {displayTime(event.startTime)} – {displayTime(event.endTime)}
                   </div>
                   {event.location && (
                     <div className="text-xs mt-1 truncate" style={{ color: 'var(--text-muted)' }}>
@@ -277,7 +231,7 @@ export default function ItineraryCalendar({
             border: '1px dashed var(--border)',
             color: 'var(--text-muted)',
           }}
-          onClick={() => onTimeSlotClick(formatDateForAPI(selectedDate), '12:00')}
+          onClick={() => onTimeSlotClick(selectedDate, '12:00')}
         >
           + Add Event
         </button>
@@ -288,7 +242,7 @@ export default function ItineraryCalendar({
   // ─── Desktop Grid View (week mode) ───
   const renderDesktopGridView = () => (
     <div className="overflow-x-auto">
-      <div className="min-w-[800px]">
+      <div style={{ minWidth: 80 + 135 * displayDates.length }}>
         {/* Date Headers */}
         <div
           className="grid grid-cols-[80px_1fr] gap-0"
@@ -300,7 +254,7 @@ export default function ItineraryCalendar({
           >
             Time
           </div>
-          <div className="grid gap-0 grid-cols-5">
+          <div className="grid gap-0" style={dayColumns}>
             {displayDates.map((date, index) => (
               <div
                 key={index}
@@ -319,10 +273,7 @@ export default function ItineraryCalendar({
               >
                 <div className="text-sm" style={{ color: 'var(--text-primary)' }}>{formatDate(date)}</div>
                 <div className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                  {events.filter(event => {
-                    const eventDate = new Date(event.startTime).toDateString();
-                    return eventDate === date.toDateString();
-                  }).length} events
+                  {getEventsForDate(date).length} events
                 </div>
               </div>
             ))}
@@ -349,16 +300,16 @@ export default function ItineraryCalendar({
               </div>
               
               {/* Date Columns */}
-              <div className="grid gap-0 grid-cols-5">
+              <div className="grid gap-0" style={dayColumns}>
                 {displayDates.map((date, dateIndex) => {
-                  const slotEvents = getEventsStartingInSlot(date, timeSlot.value);
+                  const slotEvents = eventIndex.bySlot.get(`${date}T${timeSlot.value.slice(0, 2)}`) ?? [];
                   
                   return (
                     <div
                       key={dateIndex}
                       className="relative h-16 transition-colors cursor-pointer group"
                       style={{ borderLeft: '1px solid var(--border-subtle)' }}
-                      onClick={() => onTimeSlotClick(formatDateForAPI(date), timeSlot.value)}
+                      onClick={() => onTimeSlotClick(date, timeSlot.value)}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.backgroundColor = 'var(--brand-light)';
                       }}
@@ -377,9 +328,9 @@ export default function ItineraryCalendar({
                       </div>
                       
                       {/* Events */}
-                      {slotEvents.map((event, eventIndex) => {
+                      {slotEvents.map(({ event, minute }, index) => {
                         const height = calculateEventHeight(event);
-                        const position = calculateEventPosition(event);
+                        const position = minute * 64 / 60;
                         
                         return (
                           <div
@@ -390,7 +341,7 @@ export default function ItineraryCalendar({
                               color: 'white',
                               height: `${height}px`,
                               top: `${position}px`,
-                              marginLeft: `${eventIndex * 4}px`
+                              marginLeft: `${index * 4}px`
                             }}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -403,11 +354,7 @@ export default function ItineraryCalendar({
                               <div className="truncate opacity-90 text-xs">{event.location}</div>
                             )}
                             <div className="text-xs opacity-75">
-                              {new Date(event.startTime).toLocaleTimeString('en-US', {
-                                hour: 'numeric',
-                                minute: '2-digit',
-                                hour12: true
-                              })}
+                              {displayTime(event.startTime)}
                             </div>
                           </div>
                         );
@@ -431,6 +378,7 @@ export default function ItineraryCalendar({
           <h2 className="font-display text-xl md:text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>
             {viewMode === 'week' ? 'Week View' : formatDate(selectedDate)}
           </h2>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{timezone.replaceAll('_', ' ')}</span>
         </div>
         <div className="flex items-center gap-2">
           {/* Day nav arrows (day view only) */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
+import { tripInstant, tripWallTime } from '@/lib/trip-time';
 
 interface ItineraryEvent {
   id: string;
@@ -27,6 +28,7 @@ interface PrefilledEventData {
 
 interface EventModalProps {
   event?: ItineraryEvent | null;
+  timezone: string;
   timeSlot?: { date: string; time: string } | null;
   prefilledData?: PrefilledEventData | null;
   onSave: (eventData: Omit<ItineraryEvent, 'id' | 'createdAt' | 'updatedAt'> | ItineraryEvent) => void;
@@ -45,6 +47,7 @@ const EVENT_CATEGORIES = [
 
 export default function EventModal({
   event,
+  timezone,
   timeSlot,
   prefilledData,
   onSave,
@@ -74,8 +77,8 @@ export default function EventModal({
       setFormData({
         title: event.title,
         description: event.description || '',
-        startTime: formatDateTimeForInput(startTime),
-        endTime: formatDateTimeForInput(endTime),
+        startTime: tripWallTime(startTime, timezone),
+        endTime: tripWallTime(endTime, timezone),
         location: event.location || '',
         url: event.url || '',
         category: event.category,
@@ -83,14 +86,15 @@ export default function EventModal({
       });
     } else if (timeSlot) {
       // Creating new event from time slot
-      const startDateTime = new Date(`${timeSlot.date}T${timeSlot.time}:00`);
-      const endDateTime = new Date(startDateTime.getTime() + 60 * 60 * 1000); // Default 1 hour duration
+      const requestedTime = `${timeSlot.date}T${timeSlot.time}`;
+      const startDateTime = tripInstant(requestedTime, timezone);
+      const endDateTime = startDateTime && new Date(startDateTime.getTime() + 60 * 60 * 1000);
       
       setFormData({
         title: prefilledData?.title || '',
         description: prefilledData?.description || '',
-        startTime: formatDateTimeForInput(startDateTime),
-        endTime: formatDateTimeForInput(endDateTime),
+        startTime: requestedTime,
+        endTime: endDateTime ? tripWallTime(endDateTime, timezone) : '',
         location: prefilledData?.location || '',
         url: prefilledData?.url || '',
         category: prefilledData?.category || 'general',
@@ -105,25 +109,15 @@ export default function EventModal({
       setFormData({
         title: prefilledData.title || '',
         description: prefilledData.description || '',
-        startTime: formatDateTimeForInput(startDateTime),
-        endTime: formatDateTimeForInput(endDateTime),
+        startTime: tripWallTime(startDateTime, timezone),
+        endTime: tripWallTime(endDateTime, timezone),
         location: prefilledData.location || '',
         url: prefilledData.url || '',
         category: prefilledData.category || 'activity',
         color: EVENT_CATEGORIES.find(cat => cat.value === (prefilledData.category || 'activity'))?.color || '#10b981'
       });
     }
-  }, [event, timeSlot, prefilledData]);
-
-  // Format date for datetime-local input
-  const formatDateTimeForInput = (date: Date) => {
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, '0');
-    const day = date.getDate().toString().padStart(2, '0');
-    const hours = date.getHours().toString().padStart(2, '0');
-    const minutes = date.getMinutes().toString().padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  };
+  }, [event, timeSlot, prefilledData, timezone]);
 
   // Handle form input changes
   const handleInputChange = (field: string, value: string) => {
@@ -151,29 +145,18 @@ export default function EventModal({
       newErrors.title = 'Title is required';
     }
     
-    if (!formData.startTime) {
-      newErrors.startTime = 'Start time is required';
-    }
-    
-    if (!formData.endTime) {
-      newErrors.endTime = 'End time is required';
-    }
-    
-    if (formData.startTime && formData.endTime) {
-      const start = new Date(formData.startTime);
-      const end = new Date(formData.endTime);
-      
-      if (start >= end) {
-        newErrors.endTime = 'End time must be after start time';
-      }
-    }
-    
+    const start = tripInstant(formData.startTime, timezone, event?.startTime);
+    const end = tripInstant(formData.endTime, timezone, event?.endTime);
+    if (!start) newErrors.startTime = 'Enter a valid start time in the trip timezone';
+    if (!end) newErrors.endTime = 'Enter a valid end time in the trip timezone';
+    if (start && end && start >= end) newErrors.endTime = 'End time must be after start time';
+
     if (formData.url && !isValidUrl(formData.url)) {
       newErrors.url = 'Please enter a valid URL';
     }
     
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return Object.keys(newErrors).length === 0 && start && end ? { start, end } : null;
   };
 
   // Normalize a bare domain or www. prefix into a full URL
@@ -200,15 +183,16 @@ export default function EventModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!validateForm()) {
+    const times = validateForm();
+    if (!times) {
       return;
     }
     
     const eventData = {
       ...formData,
       url: formData.url ? normalizeUrl(formData.url) : '',
-      startTime: new Date(formData.startTime).toISOString(),
-      endTime: new Date(formData.endTime).toISOString(),
+      startTime: times.start.toISOString(),
+      endTime: times.end.toISOString(),
       ...(event && { id: event.id })
     };
     
@@ -303,7 +287,7 @@ export default function EventModal({
                 className="block text-sm font-medium mb-2 font-display"
                 style={{ color: 'var(--text-primary)' }}
               >
-                Start Date &amp; Time *
+                Start Date &amp; Time ({timezone.replaceAll('_', ' ')}) *
               </label>
               <input
                 type="datetime-local"

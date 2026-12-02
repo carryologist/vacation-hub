@@ -1,9 +1,12 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getActivitySuggestions, createActivitySuggestion, deleteActivitySuggestion } from '@/lib/db';
 import { sql } from '@vercel/postgres';
 import { validateActivityInput, sanitizePartialUpdate, ACTIVITY_FIELD_LIMITS } from '@/lib/validate';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const suggestions = await getActivitySuggestions();
     return NextResponse.json(suggestions);
@@ -14,6 +17,8 @@ export async function GET() {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id } = await request.json();
     if (!id) {
@@ -31,6 +36,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id, ...rawData } = await request.json();
     if (!id) {
@@ -52,6 +59,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const raw = await request.json();
     const result = validateActivityInput(raw);

@@ -1,10 +1,13 @@
-import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { NextRequest, NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
 import { getWeatherForTrip } from '@/lib/weather';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const config = await getConfig();
     if (!config || !config.destination || !config.startDate || !config.endDate) {

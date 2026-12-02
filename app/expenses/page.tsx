@@ -1,3 +1,4 @@
+import { requirePageAuth } from '@/lib/page-auth';
 import { Suspense } from 'react';
 import { getConfig } from '@/lib/config';
 import ExpensesClient from '@/components/ExpensesClient';
@@ -5,6 +6,7 @@ import ExpensesClient from '@/components/ExpensesClient';
 export const dynamic = 'force-dynamic';
 
 export default async function ExpensesPage() {
+  await requirePageAuth();
   const config = await getConfig();
   const tripName = config?.tripName ?? 'Our Trip';
 

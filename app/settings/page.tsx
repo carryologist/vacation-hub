@@ -25,6 +25,7 @@ export default function SettingsPage() {
   // Reset modal state
   const [showResetModal, setShowResetModal] = useState(false)
   const [resetInput, setResetInput] = useState('')
+  const [resetToken, setResetToken] = useState('')
   const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('')
 
@@ -46,13 +47,16 @@ export default function SettingsPage() {
   }, [fetchConfig])
 
   const handleReset = async () => {
-    if (resetInput !== 'RESET') return
+    if (resetInput !== 'RESET' || !resetToken.trim()) return
     setResetting(true)
     setResetError('')
 
     try {
-      const res = await fetch('/api/setup/config/', { method: 'DELETE' })
-      if (!res.ok) throw new Error('Reset failed')
+      const res = await fetch('/api/setup/config/', {
+        method: 'DELETE',
+        headers: { 'X-Vacation-Setup-Token': resetToken.trim() },
+      })
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Reset failed')
 
       // Clear all vh- localStorage keys
       const keysToRemove: string[] = []
@@ -65,8 +69,8 @@ export default function SettingsPage() {
       keysToRemove.forEach((key) => localStorage.removeItem(key))
 
       window.location.href = '/setup'
-    } catch {
-      setResetError('Failed to reset. Please try again.')
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : 'Failed to reset. Please try again.')
       setResetting(false)
     }
   }
@@ -313,6 +317,17 @@ export default function SettingsPage() {
               autoFocus
               disabled={resetting}
             />
+            <label className="block text-sm mb-3">
+              Owner setup token
+              <input
+                type="password"
+                autoComplete="off"
+                value={resetToken}
+                onChange={(event) => setResetToken(event.target.value)}
+                className="input w-full mt-1"
+              />
+            </label>
+
             {resetError && (
               <p
                 className="text-sm mb-3"
@@ -346,7 +361,7 @@ export default function SettingsPage() {
                       ? 'pointer'
                       : 'not-allowed',
                 }}
-                disabled={resetInput !== 'RESET' || resetting}
+                disabled={resetInput !== 'RESET' || !resetToken.trim() || resetting}
                 onClick={handleReset}
               >
                 {resetting ? 'Resetting...' : 'Reset Everything'}

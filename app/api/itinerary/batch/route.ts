@@ -1,20 +1,45 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { createItineraryEvent, getItineraryEvents, ItineraryEvent } from '@/lib/db';
+import { createItineraryEvent, getItineraryEvents } from '@/lib/db';
+import { validateItineraryEventInput } from '@/lib/validate';
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { events } = await request.json();
     if (!Array.isArray(events) || events.length === 0) {
       return NextResponse.json({ error: 'No events provided' }, { status: 400 });
     }
 
-    // Get existing events for dedup
-    const existing = await getItineraryEvents();
+    const colorMap: Record<string, string> = {
+      general: '#0ea5e9',
+      meal: '#f59e0b',
+      activity: '#10b981',
+      travel: '#8b5cf6',
+      celebration: '#ef4444',
+      rest: '#6b7280',
+    };
+    const checked = [];
+    for (const [index, event] of events.entries()) {
+      const category = event?.category || 'general';
+      const result = validateItineraryEventInput({
+        ...event,
+        category,
+        color: colorMap[category] || colorMap.general,
+        created_by: 'PDF Import',
+      });
+      if (!result.valid) {
+        return NextResponse.json({ error: `Event ${index + 1}: ${result.error}` }, { status: 400 });
+      }
+      checked.push(result.data);
+    }
 
+    const existing = await getItineraryEvents();
     let created = 0;
     let skipped = 0;
 
-    for (const event of events) {
+    for (const event of checked) {
       // Dedup: skip if an event with the same title AND overlapping time already exists
       const isDupe = existing.some((e) => {
         const titleMatch =
@@ -33,35 +58,7 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      // Map category to color
-      const colorMap: Record<string, string> = {
-        general: '#0ea5e9',
-        meal: '#f59e0b',
-        activity: '#10b981',
-        travel: '#8b5cf6',
-        celebration: '#ef4444',
-        rest: '#6b7280',
-      };
-
-      await createItineraryEvent({
-        title: event.title,
-        description: event.description || null,
-        start_time: event.start_time,
-        end_time: event.end_time,
-        location: event.location || null,
-        url: event.url || null,
-        category: event.category || 'general',
-        color: colorMap[event.category] || '#0ea5e9',
-        created_by: 'PDF Import',
-      });
-
-      // Add to existing array for dedup of subsequent events in this batch
-      existing.push({
-        id: 0,
-        title: event.title,
-        start_time: event.start_time,
-        end_time: event.end_time,
-      } as ItineraryEvent);
+      existing.push(await createItineraryEvent(event));
 
       created++;
     }

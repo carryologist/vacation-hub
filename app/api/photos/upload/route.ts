@@ -1,29 +1,32 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { PHOTO_TYPES, MAX_TRIP_FILE_BYTES, privateBlobToken } from '@/lib/trip-files';
 
 export async function POST(request: NextRequest) {
-  try {
-    const body = (await request.json()) as HandleUploadBody;
+  const authError = requireAuth(request);
+  if (authError) return authError;
 
-    const jsonResponse = await handleUpload({
+  try {
+    const body = await request.json() as HandleUploadBody;
+    const result = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => {
-        // Validate / authenticate here if needed
+      token: privateBlobToken(),
+      onBeforeGenerateToken: async (pathname) => {
+        if (!/^photos\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9]+)?$/.test(pathname)) {
+          throw new Error('Invalid file path');
+        }
         return {
-          allowedContentTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
-          maximumSizeInBytes: 10 * 1024 * 1024, // 10MB
+          allowedContentTypes: PHOTO_TYPES,
+          maximumSizeInBytes: MAX_TRIP_FILE_BYTES,
+          addRandomSuffix: true,
         };
       },
-      // No onUploadCompleted — metadata is saved client-side after upload.
-      // Including an empty callback causes the SDK to register a webhook URL
-      // that Vercel POSTs to, and if that callback fails the upload() promise
-      // hangs indefinitely.
     });
-
-    return NextResponse.json(jsonResponse);
+    return NextResponse.json(result);
   } catch (error) {
-    console.error('Error handling upload:', error);
-    return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
+    console.error('Upload failed:', error instanceof Error ? error.name : 'Unknown error');
+    return NextResponse.json({ error: 'Upload failed. Check that a private Blob store is configured.' }, { status: 400 });
   }
 }

@@ -1,9 +1,12 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { del } from '@vercel/blob';
+import { deleteTripBlob, tripBlob } from '@/lib/trip-files';
 import { getPhotos, createPhoto, updatePhotoName, deletePhoto, getPhotoById } from '../../../lib/db';
-import { validatePhotoInput, sanitizePartialUpdate, PHOTO_FIELD_LIMITS, stripHtml } from '../../../lib/validate';
+import { validatePhotoInput, sanitizePartialUpdate, PHOTO_FIELD_LIMITS } from '../../../lib/validate';
 
 export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { searchParams } = new URL(request.url);
     const limit = parseInt(searchParams.get('limit') || '20', 10);
@@ -18,6 +21,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const raw = await request.json();
     const result = validatePhotoInput(raw);
@@ -25,6 +30,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
     const data = result.data;
+    if (!tripBlob(data.public_url, 'photos', false)) {
+      return NextResponse.json({ error: 'Upload the photo to this trip first' }, { status: 400 });
+    }
 
     const photo = await createPhoto({
       filename: data.filename,
@@ -47,6 +55,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { id, original_filename } = body;
@@ -70,6 +80,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { id } = body;
@@ -83,7 +95,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Photo not found' }, { status: 404 });
     }
 
-    await del(photo.public_url);
+    await deleteTripBlob(photo.public_url, 'photos');
     await deletePhoto(id);
 
     return NextResponse.json({ success: true });

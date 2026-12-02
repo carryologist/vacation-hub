@@ -1,3 +1,4 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { upsertActivityVote, deleteActivityVote, getActivityVoteSummary } from '@/lib/db';
 
@@ -11,6 +12,8 @@ function sanitizeVoterName(raw: unknown): string | null {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { activity_id, vote } = body;
@@ -47,6 +50,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { activity_id } = body;
@@ -74,7 +79,9 @@ export async function DELETE(request: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const summaries = await getActivityVoteSummary();
     console.log('Vote GET: returning', summaries.length, 'summaries');

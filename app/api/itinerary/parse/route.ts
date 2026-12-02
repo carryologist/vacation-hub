@@ -1,3 +1,4 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { parseItineraryFromText, getApiKey } from '@/lib/llm';
 import { getConfig } from '@/lib/config';
@@ -7,6 +8,8 @@ import { extractText } from 'unpdf';
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File;

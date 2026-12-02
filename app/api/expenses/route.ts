@@ -1,11 +1,14 @@
+import { requireAuth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getExpenses, createExpense, updateExpense, deleteExpense } from '@/lib/db';
 import { validateExpenseInput, sanitizeExpenseInput } from '@/lib/validate';
-import { del } from '@vercel/blob';
+import { deleteTripBlob, tripBlob } from '@/lib/trip-files';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const expenses = await getExpenses();
     return NextResponse.json(expenses);
@@ -16,9 +19,14 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const sanitized = sanitizeExpenseInput(body);
+    if (sanitized.receipt_url && !tripBlob(sanitized.receipt_url, 'receipts', false)) {
+      return NextResponse.json({ error: 'Upload the receipt to this trip first' }, { status: 400 });
+    }
     
     // Ensure amount is a number
     if (typeof sanitized.amount === 'string') {
@@ -51,6 +59,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     const { id, ...data } = body;
@@ -60,6 +70,9 @@ export async function PUT(request: NextRequest) {
     }
 
     const sanitized = sanitizeExpenseInput(data);
+    if (sanitized.receipt_url && !tripBlob(sanitized.receipt_url, 'receipts')) {
+      return NextResponse.json({ error: 'Upload the receipt to this trip first' }, { status: 400 });
+    }
     if (typeof sanitized.amount === 'string') {
       sanitized.amount = parseFloat(sanitized.amount);
     }
@@ -90,20 +103,13 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
-    const { id, receipt_url } = await request.json();
+    const { id } = await request.json();
     
     if (!id || !Number.isInteger(Number(id))) {
       return NextResponse.json({ error: 'Valid expense ID required' }, { status: 400 });
-    }
-
-    // Delete blob if receipt exists
-    if (receipt_url && typeof receipt_url === 'string' && receipt_url.includes('blob.vercel-storage.com')) {
-      try {
-        await del(receipt_url);
-      } catch {
-        console.warn('Failed to delete receipt blob:', receipt_url);
-      }
     }
 
     const deleted = await deleteExpense(Number(id));
@@ -111,6 +117,11 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Expense not found' }, { status: 404 });
     }
 
+    try {
+      await deleteTripBlob(deleted.receipt_url, 'receipts');
+    } catch {
+      console.warn('Failed to delete receipt blob for expense', id);
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting expense:', error);
