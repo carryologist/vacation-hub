@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import ActivitySuggestionForm from "./ActivitySuggestionForm";
+import FormattedText from "./FormattedText";
 import { ActivitySuggestion as DbActivitySuggestion } from '../lib/db';
 
 interface ActivitySuggestion {
@@ -158,9 +159,9 @@ function ActivityCard({
             </div>
           </div>
 
-          <p className="text-sm mt-1.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            {activity.description}
-          </p>
+          <div className="mt-1.5">
+            <FormattedText text={activity.description} />
+          </div>
 
           {activity.highlights && activity.highlights.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
@@ -181,7 +182,8 @@ function ActivityCard({
               className="rounded-lg p-2.5 mt-2 text-sm"
               style={{ background: 'var(--brand-light)', border: '1px solid color-mix(in srgb, var(--brand) 20%, transparent)' }}
             >
-              <strong>💡</strong> {activity.notes}
+              <span aria-hidden="true">💡</span>
+              <FormattedText text={activity.notes} />
             </div>
           )}
 

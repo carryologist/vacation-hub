@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Image from 'next/image'
+import { photoFileUrl } from '@/lib/photo-storage'
 
 interface Photo {
   id: number
@@ -25,6 +26,7 @@ interface PhotoGalleryProps {
 const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
@@ -35,11 +37,13 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
   const PHOTOS_PER_PAGE = 20
 
   const fetchPhotos = useCallback(async (pageNum: number = 0, append: boolean = false) => {
+    setLoadError(null)
     try {
       const res = await fetch(`/api/photos/?limit=${PHOTOS_PER_PAGE}&offset=${pageNum * PHOTOS_PER_PAGE}`)
       if (!res.ok) throw new Error('Failed to fetch photos')
       const { photos: data } = await res.json()
 
+      if (!Array.isArray(data)) throw new Error('Invalid photo response')
       if (data) {
         if (append) {
           setPhotos(prev => [...prev, ...data])
@@ -51,7 +55,7 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
         setPage(pageNum)
       }
     } catch {
-      console.error('Error fetching photos:')
+      setLoadError('Could not load photos. Please retry.')
     } finally {
       setLoading(false)
       setLoadingMore(false)
@@ -68,7 +72,8 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
   const handleDownload = async (photo: Photo) => {
     try {
       // Create a temporary link to download the image
-      const response = await fetch(photo.public_url)
+      const response = await fetch(photoFileUrl(photo.id))
+      if (!response.ok) throw new Error('Photo download failed')
       const blob = await response.blob()
       
       const url = window.URL.createObjectURL(blob)
@@ -214,6 +219,10 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
     )
   }
 
+  if (loadError && photos.length === 0) {
+    return <div role="alert" className="card text-center space-y-3"><p>{loadError}</p><button className="btn btn-secondary" onClick={() => fetchPhotos(0, false)}>Retry</button></div>
+  }
+
   if (photos.length === 0) {
     return (
       <div className="text-center py-12">
@@ -230,6 +239,7 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
 
   return (
     <div className="space-y-6">
+      {loadError && <p role="alert">{loadError} <button className="underline" onClick={() => fetchPhotos(0, false)}>Retry</button></p>}
       {/* Photo Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {photos.map((photo) => {
@@ -247,7 +257,8 @@ const PhotoGallery = ({ refreshTrigger }: PhotoGalleryProps) => {
               {/* Photo */}
               <div className="relative" style={{ aspectRatio: Math.max(0.5, Math.min(2, aspectRatio)) }}>
                 <Image
-                  src={photo.public_url}
+                  src={photoFileUrl(photo.id)}
+                  unoptimized
                   alt={photo.original_filename}
                   fill
                   className="object-cover"
