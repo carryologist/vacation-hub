@@ -355,6 +355,14 @@ textarea.input { resize: vertical; min-height: 2.5rem; }
   box-shadow: var(--shadow-lg);
 }
 
+/* Keep six planning cards readable without the old oversized gutters. */
+.feature-tile.planning-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.25rem;
+}
+
 /* === RACING VISUAL ELEMENTS === */
 .racing-stripe {
   height: 2px;

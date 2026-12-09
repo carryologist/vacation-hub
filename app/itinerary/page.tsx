@@ -33,7 +33,7 @@ export default async function ItineraryPage() {
         <ItineraryPageClientSupabase
           startDate={startDate}
           endDate={endDate}
-          timezone="America/New_York"
+          timezone={config?.timezone ?? 'UTC'}
           tripName={tripName}
         />
       </Suspense>

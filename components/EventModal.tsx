@@ -1,4 +1,5 @@
 "use client";
+import { tripDateTime, tripInputToISO } from '@/lib/trip-time';
 
 import { useState, useEffect } from 'react';
 
@@ -26,6 +27,7 @@ interface PrefilledEventData {
 }
 
 interface EventModalProps {
+  timezone: string;
   event?: ItineraryEvent | null;
   timeSlot?: { date: string; time: string } | null;
   prefilledData?: PrefilledEventData | null;
@@ -44,6 +46,7 @@ const EVENT_CATEGORIES = [
 ];
 
 export default function EventModal({
+  timezone,
   event,
   timeSlot,
   prefilledData,
@@ -74,8 +77,8 @@ export default function EventModal({
       setFormData({
         title: event.title,
         description: event.description || '',
-        startTime: formatDateTimeForInput(startTime),
-        endTime: formatDateTimeForInput(endTime),
+        startTime: tripDateTime(startTime, timezone),
+        endTime: tripDateTime(endTime, timezone),
         location: event.location || '',
         url: event.url || '',
         category: event.category,
@@ -83,14 +86,14 @@ export default function EventModal({
       });
     } else if (timeSlot) {
       // Creating new event from time slot
-      const startDateTime = new Date(`${timeSlot.date}T${timeSlot.time}:00`);
+      const startDateTime = new Date(tripInputToISO(`${timeSlot.date}T${timeSlot.time}`, timezone));
       const endDateTime = new Date(startDateTime.getTime() + 60 * 60 * 1000); // Default 1 hour duration
       
       setFormData({
         title: prefilledData?.title || '',
         description: prefilledData?.description || '',
-        startTime: formatDateTimeForInput(startDateTime),
-        endTime: formatDateTimeForInput(endDateTime),
+        startTime: tripDateTime(startDateTime, timezone),
+        endTime: tripDateTime(endDateTime, timezone),
         location: prefilledData?.location || '',
         url: prefilledData?.url || '',
         category: prefilledData?.category || 'general',
@@ -105,25 +108,15 @@ export default function EventModal({
       setFormData({
         title: prefilledData.title || '',
         description: prefilledData.description || '',
-        startTime: formatDateTimeForInput(startDateTime),
-        endTime: formatDateTimeForInput(endDateTime),
+        startTime: tripDateTime(startDateTime, timezone),
+        endTime: tripDateTime(endDateTime, timezone),
         location: prefilledData.location || '',
         url: prefilledData.url || '',
         category: prefilledData.category || 'activity',
         color: EVENT_CATEGORIES.find(cat => cat.value === (prefilledData.category || 'activity'))?.color || '#10b981'
       });
     }
-  }, [event, timeSlot, prefilledData]);
-
-  // Format date for datetime-local input
-  const formatDateTimeForInput = (date: Date) => {
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, '0');
-    const day = date.getDate().toString().padStart(2, '0');
-    const hours = date.getHours().toString().padStart(2, '0');
-    const minutes = date.getMinutes().toString().padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  };
+  }, [event, timeSlot, prefilledData, timezone]);
 
   // Handle form input changes
   const handleInputChange = (field: string, value: string) => {
@@ -160,11 +153,12 @@ export default function EventModal({
     }
     
     if (formData.startTime && formData.endTime) {
-      const start = new Date(formData.startTime);
-      const end = new Date(formData.endTime);
-      
-      if (start >= end) {
-        newErrors.endTime = 'End time must be after start time';
+      try {
+        const start = tripInputToISO(formData.startTime, timezone);
+        const end = tripInputToISO(formData.endTime, timezone);
+        if (start >= end) newErrors.endTime = 'End time must be after start time';
+      } catch (error) {
+        newErrors.startTime = error instanceof Error ? error.message : 'Invalid date or time';
       }
     }
     
@@ -207,8 +201,8 @@ export default function EventModal({
     const eventData = {
       ...formData,
       url: formData.url ? normalizeUrl(formData.url) : '',
-      startTime: new Date(formData.startTime).toISOString(),
-      endTime: new Date(formData.endTime).toISOString(),
+      startTime: tripInputToISO(formData.startTime, timezone),
+      endTime: tripInputToISO(formData.endTime, timezone),
       ...(event && { id: event.id })
     };
     
@@ -260,6 +254,7 @@ export default function EventModal({
         </div>
 
         {/* Form */}
+        <p className="text-sm px-6" style={{ color: 'var(--text-muted)' }}>Event times are in {timezone.replaceAll('_', ' ')}.</p>
         <form onSubmit={handleSubmit} className="p-6 pb-8 space-y-6">
           {/* Title */}
           <div>

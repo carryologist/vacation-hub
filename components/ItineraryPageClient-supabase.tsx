@@ -295,6 +295,7 @@ export default function ItineraryPageClientSupabase({
       )}
       
       <ItineraryCalendar
+        timezone={timezone}
         events={events}
         onTimeSlotClick={handleTimeSlotClick}
         onEventClick={handleEventClick}
@@ -304,6 +305,7 @@ export default function ItineraryPageClientSupabase({
       
       {showEventModal && (
         <EventModal
+          timezone={timezone}
           event={selectedEvent}
           timeSlot={selectedTimeSlot}
           prefilledData={prefilledData}
