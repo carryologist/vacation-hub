@@ -360,7 +360,10 @@ textarea.input { resize: vertical; min-height: 2.5rem; }
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 1.25rem;
+  padding: 1rem;
+}
+.planning-card-description {
+  min-height: 4.875em; /* Reserve three lines so the buttons remain aligned. */
 }
 
 /* === RACING VISUAL ELEMENTS === */
