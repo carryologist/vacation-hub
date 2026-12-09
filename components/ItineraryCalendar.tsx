@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
+import { localDateKey, tripClock, formatTripTime } from '@/lib/trip-time';
 
 interface ItineraryEvent {
   id: string;
@@ -19,6 +20,7 @@ interface ItineraryEvent {
 
 interface ItineraryCalendarProps {
   events: ItineraryEvent[];
+  timezone: string;
   startDate: Date;
   endDate: Date;
   onTimeSlotClick: (date: string, time: string) => void;
@@ -27,6 +29,7 @@ interface ItineraryCalendarProps {
 
 export default function ItineraryCalendar({
   events,
+  timezone,
   startDate,
   endDate,
   onTimeSlotClick,
@@ -35,7 +38,7 @@ export default function ItineraryCalendar({
   const [viewMode, setViewMode] = useState<'week' | 'day'>('day');
   const [selectedDate, setSelectedDate] = useState<Date>(() => {
     // If today is one of the trip days, start there
-    const today = new Date();
+    const today = new Date(tripClock(new Date(), timezone).date + 'T00:00:00');
     today.setHours(0, 0, 0, 0);
     const s = new Date(startDate); s.setHours(0, 0, 0, 0);
     const e = new Date(endDate); e.setHours(0, 0, 0, 0);
@@ -62,16 +65,16 @@ export default function ItineraryCalendar({
 
     // Scroll the time grid so the current hour is visible
     const now = new Date();
-    const isToday = selectedDate.toDateString() === now.toDateString();
+    const isToday = localDateKey(selectedDate) === tripClock(now, timezone).date;
     if (isToday && timeGridRef.current) {
-      const currentHour = now.getHours();
+      const currentHour = tripClock(now, timezone).hour;
       const firstSlotHour = 6; // grid starts at 6 AM
       const slotIndex = Math.max(0, currentHour - firstSlotHour);
       // Each slot row is 64px (h-16). Scroll so the current hour is near the top.
       const scrollTarget = slotIndex * 64;
       timeGridRef.current.scrollTo({ top: scrollTarget, behavior: 'smooth' });
     }
-  }, [selectedDate]);
+  }, [selectedDate, timezone]);
 
   // Generate array of dates for the trip
   const generateDates = () => {
@@ -99,40 +102,40 @@ export default function ItineraryCalendar({
 
   // Get events that start in a specific time slot
   const getEventsStartingInSlot = (date: Date, timeSlot: string) => {
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = localDateKey(date);
     return events.filter(event => {
       const eventStart = new Date(event.startTime);
-      const eventDateStr = eventStart.toISOString().split('T')[0];
+      const eventDateStr = tripClock(eventStart, timezone).date;
       
       if (eventDateStr !== dateStr) return false;
       
-      const eventHour = eventStart.getHours();
+      const eventHour = tripClock(eventStart, timezone).hour;
       const slotHour = parseInt(timeSlot.split(':')[0]);
       
       return eventHour === slotHour;
     });
   };
 
-  // Calculate event height based on duration (in pixels, 60px per hour)
+  // Match the 64px hourly grid rows.
   const calculateEventHeight = (event: ItineraryEvent) => {
     const start = new Date(event.startTime);
     const end = new Date(event.endTime);
     const durationHours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-    return Math.max(durationHours * 60, 30);
+    return Math.max(durationHours * 64, 30);
   };
 
   // Calculate event position within the hour
   const calculateEventPosition = (event: ItineraryEvent) => {
     const start = new Date(event.startTime);
-    const minutes = start.getMinutes();
-    return (minutes / 60) * 60;
+    const minutes = tripClock(start, timezone).minute;
+    return (minutes / 60) * 64;
   };
 
   // Format time for event display
   const formatEventTime = (startTime: string, endTime: string) => {
     const start = new Date(startTime);
     const end = new Date(endTime);
-    const fmt = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    const fmt = (d: Date) => formatTripTime(d, timezone);
     return `${fmt(start)} – ${fmt(end)}`;
   };
 
@@ -147,7 +150,7 @@ export default function ItineraryCalendar({
 
   // Format date for API
   const formatDateForAPI = (date: Date) => {
-    return date.toISOString().split('T')[0];
+    return localDateKey(date);
   };
 
   const dates = generateDates();
@@ -156,10 +159,10 @@ export default function ItineraryCalendar({
 
   // Get all events for a given date, sorted by start time
   const getEventsForDate = (date: Date) => {
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = localDateKey(date);
     return events
       .filter(event => {
-        const eventDate = new Date(event.startTime).toISOString().split('T')[0];
+        const eventDate = tripClock(event.startTime, timezone).date;
         return eventDate === dateStr;
       })
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
@@ -288,7 +291,7 @@ export default function ItineraryCalendar({
   // ─── Desktop Grid View (week mode) ───
   const renderDesktopGridView = () => (
     <div className="overflow-x-auto">
-      <div className="min-w-[800px]">
+      <div style={{ minWidth: `${80 + displayDates.length * 160}px` }}>
         {/* Date Headers */}
         <div
           className="grid grid-cols-[80px_1fr] gap-0"
@@ -300,10 +303,11 @@ export default function ItineraryCalendar({
           >
             Time
           </div>
-          <div className="grid gap-0 grid-cols-5">
+          <div className="grid gap-0" style={{ gridTemplateColumns: `repeat(${displayDates.length}, minmax(0, 1fr))` }}>
             {displayDates.map((date, index) => (
               <div
                 key={index}
+                data-calendar-header={localDateKey(date)}
                 className="p-3 text-center font-medium cursor-pointer transition-colors"
                 style={{ borderLeft: '1px solid var(--border)' }}
                 onClick={() => {
@@ -319,10 +323,7 @@ export default function ItineraryCalendar({
               >
                 <div className="text-sm" style={{ color: 'var(--text-primary)' }}>{formatDate(date)}</div>
                 <div className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                  {events.filter(event => {
-                    const eventDate = new Date(event.startTime).toDateString();
-                    return eventDate === date.toDateString();
-                  }).length} events
+                  {getEventsForDate(date).length} events
                 </div>
               </div>
             ))}
@@ -349,13 +350,14 @@ export default function ItineraryCalendar({
               </div>
               
               {/* Date Columns */}
-              <div className="grid gap-0 grid-cols-5">
+              <div className="grid gap-0" style={{ gridTemplateColumns: `repeat(${displayDates.length}, minmax(0, 1fr))` }}>
                 {displayDates.map((date, dateIndex) => {
                   const slotEvents = getEventsStartingInSlot(date, timeSlot.value);
                   
                   return (
                     <div
                       key={dateIndex}
+                      data-calendar-date={localDateKey(date)}
                       className="relative h-16 transition-colors cursor-pointer group"
                       style={{ borderLeft: '1px solid var(--border-subtle)' }}
                       onClick={() => onTimeSlotClick(formatDateForAPI(date), timeSlot.value)}
@@ -403,11 +405,7 @@ export default function ItineraryCalendar({
                               <div className="truncate opacity-90 text-xs">{event.location}</div>
                             )}
                             <div className="text-xs opacity-75">
-                              {new Date(event.startTime).toLocaleTimeString('en-US', {
-                                hour: 'numeric',
-                                minute: '2-digit',
-                                hour12: true
-                              })}
+                              {formatTripTime(event.startTime, timezone)}
                             </div>
                           </div>
                         );
@@ -470,6 +468,7 @@ export default function ItineraryCalendar({
         </div>
       </div>
 
+      <p className="text-sm mb-3" style={{ color: 'var(--text-muted)' }}>All times in {timezone.replaceAll('_', ' ')}.</p>
       {/* Render the appropriate view */}
       {viewMode === 'day' ? renderMobileListView() : renderDesktopGridView()}
 
