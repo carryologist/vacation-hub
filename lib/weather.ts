@@ -1,8 +1,8 @@
 // lib/weather.ts
 // Weather data fetching library using Open-Meteo API (free, no API key needed)
 // Strategy:
-//   - Trip within 14 days → Forecast API (real forecast with precipitation probability)
-//   - Trip further out     → Historical Archive API (average same calendar dates from 3 prior years)
+//   - Use the available 16-day forecast for each covered trip date.
+//   - Use clearly labeled historical averages only for dates beyond that window.
 
 // ---------------------------------------------------------------------------
 // Types
@@ -12,11 +12,11 @@ export interface DayWeather {
   date: string; // "2025-06-02"
   highTemp: number; // °F
   lowTemp: number; // °F
-  precipProbability: number; // 0-100
+  precipProbability: number | null; // 0-100; null if provider has no probability
   precipInches: number; // expected amount
   windSpeedMph: number; // max wind
   weatherCode: number; // WMO code
-  source: "forecast" | "historical_avg";
+  source: "forecast" | "historical_avg" | "historical_actual";
 }
 
 export interface WeatherData {
@@ -24,7 +24,11 @@ export interface WeatherData {
   destination: string;
   latitude: number;
   longitude: number;
-  source: "forecast" | "historical_avg";
+  source: "forecast" | "historical_avg" | "historical_actual" | "mixed";
+  locationName: string;
+  timezone: string;
+  retrievedAt: string;
+  missingDates: string[];
   packingTips: string[];
 }
 
@@ -96,6 +100,11 @@ async function geocodeDestination(
   destination: string
 ): Promise<GeoResult | null> {
   const query = destination.trim();
+  // The municipality shares a name with a Spanish village. Resolve this common
+  // destination to its actual resort city rather than the first global match.
+  if (/^los cabos(?:,?\s*(?:mexico|méxico|bcs|baja california sur))?$/i.test(query)) {
+    return geocodeQuery('Cabo San Lucas', 'MX');
+  }
 
   // Strategy 1: Try the full destination string
   const fullResult = await geocodeQuery(query);
@@ -143,8 +152,8 @@ async function geocodeDestination(
   return null;
 }
 
-async function geocodeQuery(query: string): Promise<GeoResult | null> {
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en`;
+async function geocodeQuery(query: string, countryCode?: string): Promise<GeoResult | null> {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en${countryCode ? `&countryCode=${countryCode}` : ''}`;
   const res = await fetch(url, { next: { revalidate: 86400 } });
   if (!res.ok) return null;
 
@@ -152,6 +161,7 @@ async function geocodeQuery(query: string): Promise<GeoResult | null> {
   if (!data.results || data.results.length === 0) return null;
 
   const r = data.results[0];
+  if (countryCode && r.country_code !== countryCode) return null;
   return {
     latitude: r.latitude,
     longitude: r.longitude,
@@ -162,46 +172,48 @@ async function geocodeQuery(query: string): Promise<GeoResult | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Forecast fetch (near-future, ≤ 14 days)
+// Forecast fetch (available 16-day window)
 // ---------------------------------------------------------------------------
 
 async function fetchForecast(
   lat: number,
   lon: number,
   startDate: string,
-  endDate: string
+  endDate: string,
+  timezone: string
 ): Promise<DayWeather[]> {
+  // Request the provider's available window rather than an out-of-range trip
+  // end date, which causes the API to reject even the covered days.
   const url =
     `https://api.open-meteo.com/v1/forecast` +
-    `?latitude=${lat}&longitude=${lon}` +
+    `?latitude=${lat}&longitude=${lon}&forecast_days=16&timezone=${encodeURIComponent(timezone)}` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,weathercode` +
-    `&start_date=${startDate}&end_date=${endDate}` +
     `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch`;
-
-  const res = await fetch(url, { next: { revalidate: 3600 } }); // cache 1h
-  if (!res.ok) return [];
-
-  const data = await res.json();
-  const d = data.daily;
-  if (!d || !d.time) return [];
-
-  return (d.time as string[]).map(
-    (date: string, i: number): DayWeather => ({
-      date,
-      highTemp: Math.round(d.temperature_2m_max[i]),
-      lowTemp: Math.round(d.temperature_2m_min[i]),
-      precipProbability: d.precipitation_probability_max?.[i] ?? 0,
-      precipInches:
-        Math.round((d.precipitation_sum?.[i] ?? 0) * 100) / 100,
-      windSpeedMph: Math.round(d.wind_speed_10m_max?.[i] ?? 0),
-      weatherCode: d.weathercode?.[i] ?? 0,
-      source: "forecast" as const,
-    })
-  );
+  try {
+    const res = await fetch(url, { next: { revalidate: 3600 } });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const d = data.daily;
+    if (!d || !Array.isArray(d.time)) return [];
+    return d.time.flatMap((date: string, i: number): DayWeather[] => {
+      if (date < startDate || date > endDate) return [];
+      const high = d.temperature_2m_max?.[i];
+      const low = d.temperature_2m_min?.[i];
+      const precip = d.precipitation_sum?.[i];
+      const wind = d.wind_speed_10m_max?.[i];
+      const code = d.weathercode?.[i];
+      if (![high, low, precip, wind, code].every(Number.isFinite)) return [];
+      const probability = d.precipitation_probability_max?.[i];
+      return [{ date, highTemp: Math.round(high), lowTemp: Math.round(low),
+        precipProbability: Number.isFinite(probability) ? probability : null,
+        precipInches: Math.round(precip * 100) / 100,
+        windSpeedMph: Math.round(wind), weatherCode: code, source: 'forecast' }];
+    });
+  } catch { return []; }
 }
 
 // ---------------------------------------------------------------------------
-// Historical average fetch (far-future, > 14 days)
+// Historical averages for dates without an available forecast
 // ---------------------------------------------------------------------------
 
 interface ArchiveDaily {
@@ -249,11 +261,7 @@ async function fetchHistoricalAverage(
 
   const dayCount = validYears[0].time.length;
   const startParts = startDate.split("-");
-  const baseDate = new Date(
-    parseInt(startParts[0]),
-    parseInt(startParts[1]) - 1,
-    parseInt(startParts[2])
-  );
+  const baseDate = new Date(Date.UTC(Number(startParts[0]), Number(startParts[1]) - 1, Number(startParts[2])));
 
   return Array.from({ length: dayCount }, (_, i): DayWeather => {
     const avgHigh =
@@ -295,7 +303,7 @@ async function fetchHistoricalAverage(
         .pop() ?? 0;
 
     const d = new Date(baseDate);
-    d.setDate(d.getDate() + i);
+    d.setUTCDate(d.getUTCDate() + i);
     const dateStr = d.toISOString().split("T")[0];
 
     return {
@@ -320,7 +328,7 @@ function generatePackingTips(days: DayWeather[]): string[] {
 
   const avgHigh = days.reduce((s, d) => s + d.highTemp, 0) / days.length;
   const maxWind = Math.max(...days.map((d) => d.windSpeedMph));
-  const rainyDays = days.filter((d) => d.precipProbability > 40).length;
+  const rainyDays = days.filter((d) => (d.precipProbability ?? 0) > 40).length;
   const totalPrecip = days.reduce((s, d) => s + d.precipInches, 0);
   const hasSnow = days.some(
     (d) => d.weatherCode >= 71 && d.weatherCode <= 77
@@ -429,81 +437,37 @@ export async function getWeatherForTrip(
     const geo = await geocodeDestination(destination);
     if (!geo) return null;
 
-    // Determine if we should use forecast or historical data
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tripStart = new Date(startDate + "T00:00:00");
-    const daysUntilTrip = Math.ceil(
-      (tripStart.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    let days: DayWeather[];
-    let source: "forecast" | "historical_avg";
-
-    if (daysUntilTrip <= 14 && daysUntilTrip >= 0) {
-      // Use forecast for near-future dates
-      days = await fetchForecast(
-        geo.latitude,
-        geo.longitude,
-        startDate,
-        endDate
-      );
-      source = "forecast";
-
-      // If forecast returned empty (dates out of range), fall back to historical
-      if (days.length === 0) {
-        days = await fetchHistoricalAverage(
-          geo.latitude,
-          geo.longitude,
-          startDate,
-          endDate
-        );
-        source = "historical_avg";
-      }
-    } else if (daysUntilTrip < 0) {
-      // Trip is in the past — use historical archive for actual dates
-      const url =
-        `https://archive-api.open-meteo.com/v1/archive` +
-        `?latitude=${geo.latitude}&longitude=${geo.longitude}` +
-        `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weathercode` +
-        `&start_date=${startDate}&end_date=${endDate}` +
-        `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch`;
-
-      const res = await fetch(url, { next: { revalidate: 86400 } });
-      if (res.ok) {
-        const data = await res.json();
-        const d = data.daily;
-        if (d && d.time) {
-          days = (d.time as string[]).map(
-            (date: string, i: number): DayWeather => ({
-              date,
-              highTemp: Math.round(d.temperature_2m_max[i]),
-              lowTemp: Math.round(d.temperature_2m_min[i]),
-              precipProbability: d.precipitation_sum[i] > 0.01 ? 100 : 0,
-              precipInches:
-                Math.round((d.precipitation_sum?.[i] ?? 0) * 100) / 100,
-              windSpeedMph: Math.round(d.wind_speed_10m_max?.[i] ?? 0),
-              weatherCode: d.weathercode?.[i] ?? 0,
-              source: "historical_avg" as const,
-            })
-          );
-        } else {
-          days = [];
-        }
-      } else {
-        days = [];
-      }
-      source = "historical_avg";
-    } else {
-      // Trip is more than 14 days out — use historical averages
-      days = await fetchHistoricalAverage(
-        geo.latitude,
-        geo.longitude,
-        startDate,
-        endDate
-      );
-      source = "historical_avg";
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: geo.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    if (endDate < today) {
+      const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${geo.latitude}&longitude=${geo.longitude}&start_date=${startDate}&end_date=${endDate}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weathercode&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch`;
+      const response = await fetch(url, { next: { revalidate: 86400 } });
+      if (!response.ok) return null;
+      const { daily: d } = await response.json();
+      if (!d?.time?.length) return null;
+      const days: DayWeather[] = d.time.map((date: string, i: number) => ({ date, highTemp: Math.round(d.temperature_2m_max[i]), lowTemp: Math.round(d.temperature_2m_min[i]), precipProbability: null, precipInches: d.precipitation_sum[i], windSpeedMph: Math.round(d.wind_speed_10m_max[i]), weatherCode: d.weathercode[i], source: 'historical_actual' }));
+      return { days, destination, latitude: geo.latitude, longitude: geo.longitude, source: 'historical_actual', locationName: `${geo.name}, ${geo.country}`, timezone: geo.timezone, retrievedAt: new Date().toISOString(), missingDates: [], packingTips: generatePackingTips(days) };
     }
+
+    const forecast = await fetchForecast(geo.latitude, geo.longitude, startDate, endDate, geo.timezone);
+    const expected: string[] = [];
+    for (const date = new Date(startDate + 'T00:00:00Z'); date.toISOString().slice(0, 10) <= endDate; date.setUTCDate(date.getUTCDate() + 1)) {
+      expected.push(date.toISOString().slice(0, 10));
+      if (expected.length > 366) return null;
+    }
+    const forecastByDate = new Map(forecast.map(day => [day.date, day]));
+    const missing = expected.filter(date => !forecastByDate.has(date));
+    let history: DayWeather[] = [];
+    if (missing.length) {
+      try { history = await fetchHistoricalAverage(geo.latitude, geo.longitude, missing[0], missing[missing.length - 1]); } catch { /* Keep available forecast if archive is unavailable. */ }
+    }
+    const historyByDate = new Map(history.map(day => [day.date, day]));
+    const days = expected.flatMap(date => {
+      const day = forecastByDate.get(date) ?? historyByDate.get(date);
+      return day ? [day] : [];
+    });
+    const hasForecast = days.some(day => day.source === 'forecast');
+    const hasHistory = days.some(day => day.source === 'historical_avg');
+    const source = hasForecast && hasHistory ? 'mixed' : hasForecast ? 'forecast' : 'historical_avg';
 
     if (days.length === 0) return null;
 
@@ -515,6 +479,10 @@ export async function getWeatherForTrip(
       latitude: geo.latitude,
       longitude: geo.longitude,
       source,
+      locationName: `${geo.name}, ${geo.country}`,
+      timezone: geo.timezone,
+      retrievedAt: new Date().toISOString(),
+      missingDates: expected.filter(date => !days.some(day => day.date === date)),
       packingTips,
     };
   } catch {
