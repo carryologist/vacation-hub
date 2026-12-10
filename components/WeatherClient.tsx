@@ -22,16 +22,20 @@ interface WeatherApiResponse {
     date: string;
     highTemp: number;
     lowTemp: number;
-    precipProbability: number;
+    precipProbability: number | null;
     precipInches: number;
     windSpeedMph: number;
     weatherCode: number;
-    source: 'forecast' | 'historical_avg';
+    source: 'forecast' | 'historical_avg' | 'historical_actual';
   }>;
   destination: string;
   latitude: number;
   longitude: number;
-  source: 'forecast' | 'historical_avg';
+  source: 'forecast' | 'historical_avg' | 'historical_actual' | 'mixed';
+  locationName?: string;
+  timezone?: string;
+  retrievedAt?: string;
+  missingDates?: string[];
   packingTips: string[];
 }
 
@@ -104,7 +108,8 @@ function TempBar({ low, high }: { low: number; high: number }) {
   );
 }
 
-function RainBar({ probability }: { probability: number }) {
+function RainBar({ probability }: { probability: number | null }) {
+  if (probability === null) return <div className="text-xs" style={{ color: 'var(--text-muted)' }}>Rain chance unavailable</div>
   return (
     <div className="flex items-center gap-2 text-sm">
       <span>💧</span>
@@ -219,7 +224,7 @@ export default function WeatherClient({ tripName, destination, startDate, endDat
 
   const avgHigh = Math.round(weather.days.reduce((s, d) => s + d.highTemp, 0) / weather.days.length);
   const avgLow = Math.round(weather.days.reduce((s, d) => s + d.lowTemp, 0) / weather.days.length);
-  const rainyDays = weather.days.filter(d => d.precipProbability > 40).length;
+  const rainyDays = weather.days.filter(d => (d.precipProbability ?? 0) > 40).length;
   const totalPrecip = Math.round(weather.days.reduce((s, d) => s + d.precipInches, 0) * 100) / 100;
   const maxWind = Math.max(...weather.days.map(d => d.windSpeedMph));
 
@@ -238,7 +243,9 @@ export default function WeatherClient({ tripName, destination, startDate, endDat
         <p className="text-lg max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
           {weather.source === 'forecast'
             ? `Live forecast for ${destination}`
-            : `Historical averages for ${destination} based on past years`
+            : weather.source === 'mixed'
+              ? `Available forecasts for ${destination}, with historical estimates for other dates`
+              : weather.source === 'historical_actual' ? `Archived weather for ${destination}` : `Historical averages for ${destination} — forecast currently unavailable`
           }
         </p>
         {/* Source badge */}
@@ -251,10 +258,17 @@ export default function WeatherClient({ tripName, destination, startDate, endDat
               border: `1px solid ${weather.source === 'forecast' ? '#86efac' : '#a5b4fc'}`,
             }}
           >
-            {weather.source === 'forecast' ? '📡 Live Forecast' : '📊 Historical Average'}
+            {weather.source === 'forecast' ? '📡 Forecast' : weather.source === 'mixed' ? '📡 Forecast + Historical Estimates' : weather.source === 'historical_actual' ? '📋 Archived Weather' : '📊 Historical Average'}
           </span>
         </div>
       </div>
+
+      <p className="text-sm text-center" style={{ color: 'var(--text-muted)' }}>
+        Source: Open-Meteo · {weather.locationName ?? destination}{weather.timezone ? ` · ${weather.timezone}` : ''}.
+        Forecasts refresh hourly; longer-range predictions can change.
+        {weather.retrievedAt && ` Retrieved ${new Date(weather.retrievedAt).toLocaleString()}.`}
+        {!!weather.missingDates?.length && ` Weather is not yet available for ${weather.missingDates.join(', ')}.`}
+      </p>
 
       {/* Weekly Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -301,6 +315,9 @@ export default function WeatherClient({ tripName, destination, startDate, endDat
                   </div>
                 </div>
 
+                <div className="text-xs font-semibold" style={{ color: day.source === 'forecast' ? 'var(--brand)' : 'var(--text-muted)' }}>
+                  {day.source === 'forecast' ? '📡 Forecast' : day.source === 'historical_actual' ? '📋 Archived weather' : '📊 Historical estimate · not a forecast'}
+                </div>
                 {/* Weather description */}
                 <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   {getWeatherDescription(day.weatherCode)}
@@ -311,6 +328,7 @@ export default function WeatherClient({ tripName, destination, startDate, endDat
 
                 {/* Rain probability */}
                 <RainBar probability={day.precipProbability} />
+                {day.source === 'historical_avg' && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Rain percentage is the share of prior years with rain.</p>}
 
                 {/* Wind + precip details */}
                 <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
