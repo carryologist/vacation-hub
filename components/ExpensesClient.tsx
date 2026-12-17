@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { upload } from "@vercel/blob/client";
+import { parseLocalDate } from "@/lib/dateUtils";
 
 interface Expense {
   id: number;
@@ -64,7 +65,8 @@ function formatCurrency(amount: number): string {
 
 function formatDate(dateStr: string): string {
   try {
-    const d = new Date(dateStr + "T12:00:00");
+    const d = parseLocalDate(dateStr);
+    if (Number.isNaN(d.getTime())) return "Date unavailable";
     return d.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
@@ -325,7 +327,7 @@ export default function ExpensesClient({ tripName }: Props) {
     setCategory(expense.category);
     setSplitCount(String(expense.split_count));
     setVendor(expense.vendor || "");
-    setExpenseDate(expense.expense_date);
+    setExpenseDate(expense.expense_date.split("T")[0]);
     setNotes(expense.notes || "");
     setReceiptUrl(expense.receipt_url || "");
     setReceiptFilename(expense.receipt_filename || "");
@@ -388,7 +390,7 @@ export default function ExpensesClient({ tripName }: Props) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Status message */}
       {status && (
         <div
@@ -415,7 +417,7 @@ export default function ExpensesClient({ tripName }: Props) {
           }}
         >
           <p
-            className="text-2xl font-bold"
+            className="text-xl sm:text-2xl font-bold break-words"
             style={{ color: "var(--text-primary)" }}
           >
             {formatCurrency(totalSpent)}
@@ -432,7 +434,7 @@ export default function ExpensesClient({ tripName }: Props) {
           }}
         >
           <p
-            className="text-2xl font-bold"
+            className="text-xl sm:text-2xl font-bold break-words"
             style={{ color: "var(--text-primary)" }}
           >
             {expenses.length}
@@ -449,7 +451,7 @@ export default function ExpensesClient({ tripName }: Props) {
           }}
         >
           <p
-            className="text-2xl font-bold"
+            className="text-xl sm:text-2xl font-bold break-words"
             style={{ color: "var(--text-primary)" }}
           >
             {uniqueMembers.length}
@@ -466,7 +468,7 @@ export default function ExpensesClient({ tripName }: Props) {
           }}
         >
           <p
-            className="text-2xl font-bold"
+            className="text-xl sm:text-2xl font-bold break-words"
             style={{ color: "var(--text-primary)" }}
           >
             {uniqueMembers.length > 0
@@ -1003,7 +1005,7 @@ export default function ExpensesClient({ tripName }: Props) {
           <select
             value={filterMember}
             onChange={(e) => setFilterMember(e.target.value)}
-            className="p-2 rounded-lg text-sm"
+            className="p-2 rounded-lg text-sm min-w-0 max-w-full"
             style={{
               background: "var(--bg-card)",
               border: "1px solid var(--border)",
@@ -1020,7 +1022,7 @@ export default function ExpensesClient({ tripName }: Props) {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="p-2 rounded-lg text-sm"
+            className="p-2 rounded-lg text-sm min-w-0 max-w-full"
             style={{
               background: "var(--bg-card)",
               border: "1px solid var(--border)",
@@ -1036,7 +1038,7 @@ export default function ExpensesClient({ tripName }: Props) {
           </select>
           <button
             onClick={() => setSortBy(sortBy === "date" ? "amount" : "date")}
-            className="p-2 rounded-lg text-sm"
+            className="p-2 rounded-lg text-sm min-w-0 max-w-full"
             style={{
               background: "var(--bg-card)",
               border: "1px solid var(--border)",
@@ -1050,11 +1052,11 @@ export default function ExpensesClient({ tripName }: Props) {
 
       {/* Expense List */}
       {displayExpenses.length > 0 ? (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3 min-w-0">
           {displayExpenses.map((expense) => (
             <div
               key={expense.id}
-              className="rounded-xl p-4 sm:p-5 transition-all"
+              className="rounded-xl p-4 sm:p-5 transition-all min-w-0 [overflow-wrap:anywhere]"
               style={{
                 background: "var(--bg-card)",
                 border: "1px solid var(--border)",
@@ -1074,10 +1076,10 @@ export default function ExpensesClient({ tripName }: Props) {
 
                 {/* Content */}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                    <div className="flex-1 min-w-0">
                       <h3
-                        className="font-semibold truncate"
+                        className="font-semibold break-words"
                         style={{ color: "var(--text-primary)" }}
                       >
                         {expense.description}
@@ -1095,7 +1097,7 @@ export default function ExpensesClient({ tripName }: Props) {
                       </div>
                       {expense.notes && (
                         <p
-                          className="text-sm mt-1 truncate"
+                          className="text-sm mt-1 whitespace-pre-wrap break-words"
                           style={{ color: "var(--text-secondary)" }}
                         >
                           {expense.notes}
@@ -1104,7 +1106,7 @@ export default function ExpensesClient({ tripName }: Props) {
                     </div>
 
                     {/* Amount */}
-                    <div className="text-right flex-shrink-0">
+                    <div className="text-left sm:text-right flex-shrink-0">
                       <p
                         className="text-lg font-bold"
                         style={{ color: "var(--text-primary)" }}
@@ -1126,7 +1128,7 @@ export default function ExpensesClient({ tripName }: Props) {
                   </div>
 
                   {/* Receipt + Actions row */}
-                  <div className="flex items-center gap-2 mt-2">
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
                     {expense.receipt_url && (
                       <a
                         href={expense.receipt_url}
@@ -1144,7 +1146,7 @@ export default function ExpensesClient({ tripName }: Props) {
                         Receipt
                       </a>
                     )}
-                    <div className="ml-auto flex gap-2">
+                    <div className="ml-auto flex flex-wrap gap-2">
                       <button
                         onClick={() => startEdit(expense)}
                         className="text-xs px-2 py-1 rounded"
